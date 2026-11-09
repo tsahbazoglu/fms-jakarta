@@ -587,6 +587,12 @@
 
     <profiles>
         <profile>
+            <id>dev</id>
+            <properties>
+                <customer.folder>dev</customer.folder>
+            </properties>
+        </profile>
+        <profile>
             <id>azclerk</id>
             <properties>
                 <customer.folder>azclerk</customer.folder>
