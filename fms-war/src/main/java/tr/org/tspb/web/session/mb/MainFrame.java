@@ -73,6 +73,7 @@ import tr.org.tspb.pivot.ctrl.PivotModifierCtrl;
 import tr.org.tspb.pivot.ctrl.PivotViewerCtrl;
 import tr.org.tspb.constants.exceptions.MongoOrmFailedException;
 import tr.org.tspb.constants.exceptions.NullNotExpectedException;
+import tr.org.tspb.constants.exceptions.UserException;
 import tr.org.tspb.web.helper.MenuModelCreator;
 import tr.org.tspb.web.jsonschema.JSONSchemaTest;
 import tr.org.tspb.pivot.simple.ctrl.SimplePivotCtrl;
@@ -623,6 +624,9 @@ public class MainFrame implements Serializable {
                             PROJECT_KEY);
 
             figureOutProject(projectKey, upperNodeKey);
+        } catch (UserException ex) {
+            logger.warn("User record check failed: {}", ex.getMessage());
+            dialogController.showPopupError(ex.getMessage());
         } catch (RuntimeException ex) {
             logger.error("error occured", ex);
             dialogController.showPopupException("Menü paneli yüklenirken bir hata oluştu.", ex);
@@ -634,7 +638,7 @@ public class MainFrame implements Serializable {
 
     private void figureOutProject(String projectKey, String upperNodeKey)
             throws NullNotExpectedException, RuntimeException,
-            FormConfigException {
+            FormConfigException, UserException {
 
         this.myProject = repositoryService.getMyProject(projectKey);
 
@@ -644,10 +648,25 @@ public class MainFrame implements Serializable {
         DatabaseUser databaseUser = repositoryService
                 .getDatabaseUser(myProject, moduleItem, loginController.
                         getLoggedUserDetail().
-                        getUsername());
+                        getMemberLookupKey());
 
         loginController.getLoggedUserDetail().
                 initDatabaseUser(databaseUser);
+
+        if (databaseUser == null || databaseUser.notFound()) {
+            String lookupKey = loginController.getLoggedUserDetail() != null
+                    ? loginController.getLoggedUserDetail().getMemberLookupKey()
+                    : "";
+            String username = loginController.getLoggedUserDetail() != null
+                    ? loginController.getLoggedUserDetail().getUsername()
+                    : "";
+            logger.warn("Logged-in user '{}' (lookupKey/tenant='{}') has no matching record in uysdb.common",
+                    username, lookupKey);
+            throw new UserException(String.format(
+                    "'%s' kurumuna/kullanıcısına ait sistem kaydı bulunamadı. Lütfen sistem yöneticisi ile iletişime geçiniz.",
+                    lookupKey));
+        }
+
         loginController.resolveDelegations(databaseUser);
 
         if (loginController.notMemberNotAdminNotViewer(myProject)) {
@@ -796,6 +815,9 @@ public class MainFrame implements Serializable {
             logger.error("error occured", ex);
             dialogController.showCodePopupInfo("Alan Tanımlama Hatası", ex.
                     getMyFieldJson(), ex.getMessage(), "wv-dlg-code");
+        } catch (UserException ex) {
+            logger.warn("User record check failed: {}", ex.getMessage());
+            dialogController.showPopupError(ex.getMessage());
         } catch (Exception ex) {
             logger.error("error occured", ex);
             dialogController.showPopupException("Form yüklenirken bir hata oluştu.", ex);
@@ -806,6 +828,9 @@ public class MainFrame implements Serializable {
     public String myActionListener(AjaxBehaviorEvent event) {
         try {
             localMyActionListener();
+        } catch (UserException ex) {
+            logger.warn("User record check failed: {}", ex.getMessage());
+            dialogController.showPopupError(ex.getMessage());
         } catch (Exception ex) {
             logger.error("error occured", ex);
             dialogController.showPopupException("İşlem gerçekleştirilirken bir hata oluştu.", ex);
@@ -904,6 +929,22 @@ public class MainFrame implements Serializable {
                     toString();
 
             throw new RuntimeException(html);
+        }
+
+        if (loginController.getLoggedUserDetail() == null
+                || loginController.getLoggedUserDetail().getDbo() == null
+                || loginController.getLoggedUserDetail().getDbo().notFound()) {
+            String lookupKey = loginController.getLoggedUserDetail() != null
+                    ? loginController.getLoggedUserDetail().getMemberLookupKey()
+                    : "";
+            String username = loginController.getLoggedUserDetail() != null
+                    ? loginController.getLoggedUserDetail().getUsername()
+                    : "";
+            logger.warn("Logged-in user '{}' (lookupKey/tenant='{}') has no matching record in uysdb.common",
+                    username, lookupKey);
+            throw new UserException(String.format(
+                    "'%s' kurumuna/kullanıcısına ait sistem kaydı bulunamadı. Lütfen sistem yöneticisi ile iletişime geçiniz.",
+                    lookupKey));
         }
 
         FmsForm myFormXs = repositoryService.getMyFormXs(myProject, formKey);

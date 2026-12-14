@@ -17,12 +17,26 @@ public class DatabaseUser {
     private final String memberType;
     private final String name;
 
+    public DatabaseUser() {
+        this.objectId = null;
+        this.ldapUID = null;
+        this.name = null;
+        this.memberType = null;
+    }
+
     public DatabaseUser(Document bsonObject, String usernameField) {
-        this.objectId = (ObjectId) bsonObject.get(MONGO_ID);
-        this.ldapUID = bsonObject.get(usernameField).
-                toString();
-        this.name = (String) bsonObject.get(NAME);
-        this.memberType = bsonObject.getString(MEMBER_TYPE);
+        if (bsonObject == null) {
+            this.objectId = null;
+            this.ldapUID = null;
+            this.name = null;
+            this.memberType = null;
+        } else {
+            this.objectId = (ObjectId) bsonObject.get(MONGO_ID);
+            Object usernameVal = bsonObject.get(usernameField);
+            this.ldapUID = usernameVal != null ? usernameVal.toString() : null;
+            this.name = (String) bsonObject.get(NAME);
+            this.memberType = bsonObject.getString(MEMBER_TYPE);
+        }
     }
 
     public ObjectId getObjectId() {

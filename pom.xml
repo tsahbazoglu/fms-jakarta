@@ -480,6 +480,14 @@
                                     <include>no-access.html</include>
                                 </includes>
                             </resource>
+                            <resource>
+                                <directory>src/main/webapp/exclude/mvn-profiles/${customer.folder}</directory>
+                                <targetPath>images</targetPath>
+                                <filtering>false</filtering>
+                                <includes>
+                                    <include>logo-small.png</include>
+                                </includes>
+                            </resource>
                         </webResources>
                     </configuration>
                 </plugin>

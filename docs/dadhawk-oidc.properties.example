@@ -1,0 +1,21 @@
+# DadHawk OIDC Client Configuration Example (Runtime-Only)
+#
+# DO NOT place this file inside src/main/resources/ or package it into the WAR/EAR.
+# Copy it to a secure server path (e.g. /etc/dadhawk/dadhawk-oidc.properties, chmod 600)
+# and pass its location at runtime using either:
+#   - JVM system property (GlassFish domain.xml <jvm-options>):
+#       -Ddadhawk.oidc.config=/etc/dadhawk/dadhawk-oidc.properties
+#   - Environment variable:
+#       DADHAWK_OIDC_CONFIG=/etc/dadhawk/dadhawk-oidc.properties
+#
+# Individual properties can also be overridden at runtime via -Ddadhawk.oidc.* or DADHAWK_OIDC_*.
+
+dadhawk.oidc.issuer=https://login.tspb.org.tr
+dadhawk.oidc.client-id=client_fms
+dadhawk.oidc.key-id=key_client_fms
+dadhawk.oidc.scopes=openid profile email roles
+dadhawk.oidc.redirect-uri=/oauth/callback
+dadhawk.oidc.cookie-name=AUTH_TOKEN
+dadhawk.oidc.logout-path=/logout
+dadhawk.oidc.token-ttl-seconds=60
+dadhawk.oidc.private-key-path=/etc/dadhawk/keys/client_private_key.pem

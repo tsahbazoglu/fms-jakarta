@@ -17,12 +17,15 @@ public class UserDetail implements Serializable {
     private String firstName;
     private String lastName;
     private String commonName;
+    private String tenant;
+    private String email;
+    private String realm;
     private List<EimzaPersonel> eimzaPersonels = new ArrayList<>();
-    private DatabaseUser databaseUser;
-    private Document loginFkSearchMapInListOfValues;
+    private DatabaseUser databaseUser = new DatabaseUser();
+    private Document loginFkSearchMapInListOfValues = new Document("$in", Collections.emptyList());
 
     public void initDatabaseUser(DatabaseUser databaseUser) {
-        this.databaseUser = databaseUser;
+        this.databaseUser = databaseUser != null ? databaseUser : new DatabaseUser();
 
     }
 
@@ -77,6 +80,52 @@ public class UserDetail implements Serializable {
 
     public void setUsername(String username) {
         this.username = username;
+    }
+
+    public String getTenant() {
+        return tenant;
+    }
+
+    public void setTenant(String tenant) {
+        this.tenant = tenant;
+    }
+
+    public String getEmail() {
+        return email;
+    }
+
+    public void setEmail(String email) {
+        this.email = email;
+    }
+
+    public String getRealm() {
+        return realm;
+    }
+
+    public void setRealm(String realm) {
+        this.realm = realm;
+    }
+
+    public String getMemberLookupKey() {
+        if (tenant != null && !tenant.trim().isEmpty()) {
+            return tenant.trim();
+        }
+        return username;
+    }
+
+    public String getDisplayNameWithTenant() {
+        boolean hasTenant = tenant != null && !tenant.trim().isEmpty();
+        boolean hasUser = username != null && !username.trim().isEmpty();
+        if (hasTenant && hasUser) {
+            return tenant.trim() + " / " + username.trim();
+        }
+        if (hasUser) {
+            return username.trim();
+        }
+        if (hasTenant) {
+            return tenant.trim();
+        }
+        return "";
     }
 
     public Document getLoginFkSearchMapInListOfValues() {

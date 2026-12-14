@@ -1229,22 +1229,21 @@ public class RepositoryService implements Serializable {
     }
 
     public DatabaseUser getDatabaseUser(MyProject myProject,
-                                        ModuleItem moduleItem, String username) {
+                                        ModuleItem moduleItem, String lookupKey) {
 
         String loginDB = myProject.getLoginDetailDb();
         String loginTable = myProject.getLoginDetailTable();
         String usernameField = myProject.getLoginDetailLdapUid();
 
+        String effectiveKey = (lookupKey != null && !lookupKey.trim().isEmpty())
+                ? lookupKey.trim()
+                : loginController.getLoggedUserDetail().getMemberLookupKey();
+
         Document memberDbo = mongoDbUtil.findOne(loginDB, loginTable,
-                new Document(usernameField, loginController.
-                        getLoggedUserDetail().
-                        getUsername()));
+                new Document(usernameField, effectiveKey));
 
         if (memberDbo == null) {
-            throw new RuntimeException(String.format(
-                    "no detail info regarding to logged user",
-                    loginController.getLoggedUserDetail().
-                            getUsername(), moduleItem.getName()));
+            return new DatabaseUser();
         }
 
         return new DatabaseUser(memberDbo, usernameField);

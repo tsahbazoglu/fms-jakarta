@@ -11,6 +11,7 @@ import tr.org.tspb.constants.exceptions.LdapException;
 import tr.org.tspb.util.service.DlgCtrl;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
@@ -165,8 +166,17 @@ public class LoginController implements Serializable {
                 getSession(false);
 
         HttpSession httpSession = (HttpSession) session;
+        if (httpSession == null && request != null) {
+            httpSession = request.getSession(false);
+        }
+        populateOidcClaims(loggedUserDetail, httpSession);
         if (httpSession != null && httpSession.getAttribute(LOGGED_USER_ROLES) != null) {
-            roleAsList = (List<String>) httpSession.getAttribute(LOGGED_USER_ROLES);
+            Object rolesAttr = httpSession.getAttribute(LOGGED_USER_ROLES);
+            if (rolesAttr instanceof List) {
+                roleAsList = (List<String>) rolesAttr;
+            } else if (rolesAttr instanceof Collection) {
+                roleAsList = new ArrayList<>((Collection<String>) rolesAttr);
+            }
         }
 
         if (roleAsList == null || roleAsList.isEmpty()) {
@@ -181,11 +191,14 @@ public class LoginController implements Serializable {
         String loginDB = baseService.getLoginDB();
         String loginTable = baseService.getLoginTable();
         String loginUsernameField = baseService.getLoginUsernameField();
-        Document query = new Document(loginUsernameField, loggedUserDetail.
-                getUsername());
+        String memberLookupKey = loggedUserDetail.getMemberLookupKey();
+        Document query = new Document(loginUsernameField, memberLookupKey);
 
-        Document memberDbo = mongoDbUtil.findUserOne(loggedUserDetail.
-                getUsername());
+        Document memberDbo = mongoDbUtil.findUserOne(memberLookupKey);
+
+        if (memberDbo == null && loginDB != null && loginTable != null && loginUsernameField != null) {
+            memberDbo = mongoDbUtil.findOne(loginDB, loginTable, query);
+        }
 
         if (memberDbo != null) {
             memberDbo.append("lastLoginTime", new Date());
@@ -197,6 +210,11 @@ public class LoginController implements Serializable {
 
             loggedUserDetail.initDatabaseUser(databaseUser);
             resolveDelegations(databaseUser);
+        } else {
+            logger.warn("No database user record found in {}.{} for lookupKey={} (tenant={}, username={})",
+                    loginDB, loginTable, memberLookupKey, loggedUserDetail.getTenant(), loggedUserDetail.getUsername());
+            loggedUserDetail.initDatabaseUser(new DatabaseUser());
+            loggedUserDetail.createLoginFkSearchMapInListOfValues(null);
         }
     }
 
@@ -213,6 +231,81 @@ public class LoginController implements Serializable {
             if (subj instanceof Subject) return (Subject) subj;
             subj = session.getAttribute("jakarta.security.auth.subject");
             if (subj instanceof Subject) return (Subject) subj;
+        }
+        return null;
+    }
+
+    private void populateOidcClaims(UserDetail userDetail, HttpSession httpSession) {
+        if (userDetail == null || httpSession == null) {
+            return;
+        }
+        Object claimsObj = httpSession.getAttribute("oidc_claims");
+        if (claimsObj == null) {
+            return;
+        }
+        try {
+            String tenant = invokeStringGetter(claimsObj, "getTenant");
+            if (tenant == null || tenant.trim().isEmpty()) {
+                tenant = invokeStringGetter(claimsObj, "getCompanyId");
+            }
+            if (tenant == null || tenant.trim().isEmpty()) {
+                Map<?, ?> rawClaims = invokeRawClaimsGetter(claimsObj);
+                if (rawClaims != null) {
+                    tenant = firstNonBlank(rawClaims, "tenant", "company_id", "cid");
+                }
+            }
+            if (tenant != null && !tenant.trim().isEmpty()) {
+                userDetail.setTenant(tenant.trim());
+            }
+
+            String email = invokeStringGetter(claimsObj, "getEmail");
+            if (email != null && !email.trim().isEmpty()) {
+                userDetail.setEmail(email.trim());
+            }
+
+            String realm = invokeStringGetter(claimsObj, "getRealm");
+            if (realm != null && !realm.trim().isEmpty()) {
+                userDetail.setRealm(realm.trim());
+            }
+
+            String name = invokeStringGetter(claimsObj, "getName");
+            if (name != null && !name.trim().isEmpty()) {
+                userDetail.setCommonName(name.trim());
+            }
+
+            logger.info("OIDC claims loaded for user={}, tenant={}, realm={}",
+                    userDetail.getUsername(), userDetail.getTenant(), userDetail.getRealm());
+        } catch (Exception ex) {
+            logger.warn("Could not extract OIDC claims from session: {}", ex.getMessage());
+        }
+    }
+
+    private String invokeStringGetter(Object target, String methodName) {
+        try {
+            Object val = target.getClass().getMethod(methodName).invoke(target);
+            return val != null ? val.toString() : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private Map<?, ?> invokeRawClaimsGetter(Object target) {
+        try {
+            Object val = target.getClass().getMethod("getRawClaims").invoke(target);
+            if (val instanceof Map) {
+                return (Map<?, ?>) val;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private String firstNonBlank(Map<?, ?> map, String... keys) {
+        for (String key : keys) {
+            Object val = map.get(key);
+            if (val != null && !val.toString().trim().isEmpty()) {
+                return val.toString().trim();
+            }
         }
         return null;
     }
@@ -722,75 +815,17 @@ public class LoginController implements Serializable {
 
     public void logout() throws IOException {
         FacesContext facesContext = FacesContext.getCurrentInstance();
-        HttpSession session = null;
-        HttpServletRequest request = null;
-        HttpServletResponse response = null;
-        String token = null;
-
         if (facesContext != null && facesContext.getExternalContext() != null) {
-            session = (HttpSession) facesContext.getExternalContext().getSession(false);
             Object reqObj = facesContext.getExternalContext().getRequest();
+            String contextPath = "";
             if (reqObj instanceof HttpServletRequest) {
-                request = (HttpServletRequest) reqObj;
-            }
-            Object respObj = facesContext.getExternalContext().getResponse();
-            if (respObj instanceof HttpServletResponse) {
-                response = (HttpServletResponse) respObj;
-            }
-        }
-
-        if (session != null) {
-            Object tokenObj = session.getAttribute("token");
-            if (tokenObj instanceof String) {
-                token = (String) tokenObj;
-            }
-        }
-        if (token == null && request != null && request.getCookies() != null) {
-            for (Cookie c : request.getCookies()) {
-                if ("token".equalsIgnoreCase(c.getName())
-                        || "cas_token".equalsIgnoreCase(c.getName())
-                        || "auth_token".equalsIgnoreCase(c.getName())) {
-                    token = c.getValue();
-                    break;
+                String cp = ((HttpServletRequest) reqObj).getContextPath();
+                if (cp != null && !cp.isBlank()) {
+                    contextPath = cp;
                 }
             }
-        }
-
-        callAuthLogout(request, token);
-
-        if (response != null) {
-            for (String cookieName : new String[]{"token", "cas_token", "auth_token"}) {
-                Cookie cookie = new Cookie(cookieName, "");
-                cookie.setPath("/");
-                cookie.setMaxAge(0);
-                response.addCookie(cookie);
-            }
-        }
-
-        if (session != null) {
-            session.removeAttribute("token");
-            session.removeAttribute("jaasLoginName");
-            session.removeAttribute("companyId");
-            session.removeAttribute("gateVerifyResult");
-            session.removeAttribute(LOGGED_USER);
-            session.removeAttribute(LOGGED_USER_ROLES);
-            session.removeAttribute("javax.security.auth.subject");
-            session.removeAttribute("jakarta.security.auth.subject");
-            session.removeAttribute("subject");
-            session.removeAttribute("jaasSubject");
-            session.removeAttribute("userPrincipal");
-            try {
-                session.invalidate();
-            } catch (IllegalStateException ignored) {
-            }
-        }
-
-        if (facesContext != null && facesContext.getExternalContext() != null && request != null) {
-            String redirectTarget = request.getContextPath();
-            if (redirectTarget == null || redirectTarget.isBlank()) {
-                redirectTarget = "/";
-            }
-            facesContext.getExternalContext().redirect(redirectTarget);
+            facesContext.getExternalContext().redirect(contextPath + "/logout");
+            facesContext.responseComplete();
         }
     }
 

@@ -61,6 +61,10 @@ public class MyHtmlTemplates implements Serializable {
         StringBuilder sb = new StringBuilder();
 
         String uidStr = userDetail != null && userDetail.getUsername() != null ? userDetail.getUsername() : "";
+        String tenantStr = userDetail != null && userDetail.getTenant() != null ? userDetail.getTenant() : "";
+        String emailStr = userDetail != null && userDetail.getEmail() != null && !userDetail.getEmail().trim().isEmpty()
+                ? userDetail.getEmail()
+                : "__@__.com";
         String cnStr = userDetail != null && userDetail.getCommonName() != null ? userDetail.getCommonName() : "";
         if (cnStr.isEmpty() && userDetail != null) {
             String fn = userDetail.getFirstName() != null ? userDetail.getFirstName() : "";
@@ -72,9 +76,12 @@ public class MyHtmlTemplates implements Serializable {
         sb.append("<div class=\"surface-card p-3 border-round border-1 surface-border mb-3\">");
         sb.append("<div class=\"text-lg font-bold text-900 mb-3\"><i class=\"pi pi-user mr-2\"></i>Kullanıcı Bilgileri</div>");
         sb.append("<div class=\"flex flex-column gap-2\">");
+        if (!tenantStr.isEmpty()) {
+            sb.append("<div><span class=\"font-bold\">Kurum (tenant) : </span>").append(escapeHtml(tenantStr)).append("</div>");
+        }
         sb.append("<div><span class=\"font-bold\">Kullanıcı Kodu (uid) : </span>").append(escapeHtml(uidStr)).append("</div>");
         sb.append("<div><span class=\"font-bold\">Adı Soyadı (cn) : </span>").append(escapeHtml(cnStr)).append("</div>");
-        sb.append("<div><span class=\"font-bold\">Eposta : </span>").append("__@__.com").append("</div>");
+        sb.append("<div><span class=\"font-bold\">Eposta : </span>").append(escapeHtml(emailStr)).append("</div>");
         sb.append("</div>");
         sb.append("</div>");
 

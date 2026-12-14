@@ -18,7 +18,7 @@
             </h:panelGroup>
 
             <h:panelGrid columns="1" style="margin-bottom: 15px;">
-                <p:chip label="&#160;#{loginController.loggedUserDetail.username}" 
+                <p:chip label="&#160;#{loginController.loggedUserDetail.displayNameWithTenant}" 
                         icon="pi pi-user" 
                         style="font-size: 1.2rem; font-weight: bold; background: none; border: none; padding: 0;"/>
 
@@ -54,12 +54,9 @@
 
                 <p:commandButton value="#{msg['cikis']}"
                                  icon="pi pi-sign-out"
-                                 action="#{casLogout.logout}"
-                                 immediate="true"
-                                 update="#{updateAjaxMB.msgDlg}"
-                                 styleClass="ui-button-outlined ui-button-danger">
-                    <f:attribute name="toPage" value="#{msg['personnel']}"/>
-                </p:commandButton>
+                                 type="button"
+                                 onclick="window.location.href='#{request.contextPath}/logout'; return false;"
+                                 styleClass="ui-button-outlined ui-button-danger"/>
 
             </h:panelGrid>
 

@@ -12,11 +12,11 @@
 
     <error-page>
         <exception-type>jakarta.faces.application.ViewExpiredException</exception-type>
-        <location>/login.xhtml</location>
+        <location>/index.xhtml</location>
     </error-page>
 
     <error-page>
-        <exception-type>com.dadhawk.auth.client.CasLoginException</exception-type>
+        <exception-type>com.dadhawk.security.oidc.DadhawkOidcException</exception-type>
         <location>/public/no-access.html</location>
     </error-page>
 
@@ -74,6 +74,7 @@
         <session-timeout>
             120
         </session-timeout>
+        <tracking-mode>COOKIE</tracking-mode>
     </session-config>
     <welcome-file-list>
         <welcome-file>index.xhtml</welcome-file>
@@ -87,45 +88,12 @@
 
 
     <filter>
-        <filter-name>CasLoginFilter</filter-name>
-        <filter-class>com.dadhawk.auth.client.CasLoginFilter</filter-class>
-
-        <!-- Ortak domain -->
-        <init-param>
-            <param-name>casDomain</param-name>
-            <param-value>tspb.org.tr</param-value>
-        </init-param>
-        <!-- ÖNEMLİ: Apache 301 yönlendirmesini ve POST kaybını önlemek için HTTPS ve tam URL belirtin -->
-        <init-param>
-            <param-name>casServerUrl</param-name>
-            <param-value>http://localhost:8088</param-value>
-        </init-param>
-        <!-- Cookie adı -->
-        <init-param>
-            <param-name>cookieName</param-name>
-            <param-value>AUTH_TOKEN</param-value>
-        </init-param>
-        <!-- Token doğrulama uç noktası (loginUrl veya gateVerifyUrl) -->
-        <init-param>
-            <param-name>gateVerifyUrl</param-name>
-            <param-value>http://localhost:8088/api/gate/verify</param-value>
-        </init-param>
-        <init-param>
-            <param-name>cas.timeout</param-name>
-            <param-value>5</param-value>
-        </init-param>
-        <init-param>
-            <param-name>cas.logout.path</param-name>
-            <param-value>/logout</param-value>
-        </init-param>
-        <init-param>
-            <param-name>public-folders</param-name>
-            <param-value>public</param-value>
-        </init-param>
+        <filter-name>DadhawkOidcFilter</filter-name>
+        <filter-class>com.dadhawk.security.oidc.DadhawkOidcFilter</filter-class>
     </filter>
 
     <filter-mapping>
-        <filter-name>CasLoginFilter</filter-name>
+        <filter-name>DadhawkOidcFilter</filter-name>
         <url-pattern>/*</url-pattern>
         <dispatcher>REQUEST</dispatcher>
         <dispatcher>FORWARD</dispatcher>
