@@ -18,6 +18,15 @@
               styleClass="border-round shadow-2">
 
         <h:form id="themeForm" styleClass="flex flex-column gap-3 py-2">
+            <div class="flex justify-content-end">
+                <p:linkButton id="id-edit-profile"
+                              value="#{msg['profili.duzenle']}"
+                              icon="pi pi-user-edit"
+                              href="#{request.contextPath}/profile"
+                              target="_blank"
+                              styleClass="ui-button-primary p-button-sm"/>
+            </div>
+
             <h:panelGroup rendered="#{not empty dlgCtrl.message}" layout="block">
                 <h:outputText value="#{dlgCtrl.message}"
                               escape="false"/>
