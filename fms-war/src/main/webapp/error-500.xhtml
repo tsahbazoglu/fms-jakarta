@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:h="jakarta.faces.html">
+
+    <h:head>
+        <title>HTTP 500 - #{msg['sistem.hatasi.tspb.tcma']}</title>
+        <h:outputStylesheet name="css/fms.css"/>
+    </h:head>
+    <h:body>
+        <div class="error-container">
+            <h:graphicImage library="images" name="tcma_logo.png" alt="TSPB Logo" class="logo"/>
+
+            <h1>HTTP 500 - #{msg['beklenmedik.bir.hata.olustu']}</h1>
+            <p>HTTP 500 (Internal Server Error) - #{msg['i.sleminiz.gerceklestirilirken.teknik.bir']}<br/>#{msg['lutfen.ana.sayfaya.donerek.tekrar']}</p>
+
+            <div class="action-buttons">
+                <h:link outcome="/index.xhtml" value="#{msg['ana.sayfaya.don']}" styleClass="btn-home"/>
+            </div>
+
+            <div class="tech-details">
+                <p style="text-align: center; margin-top: 10px;">#{msg['2026.turkiye.sermaye.piyasalari.birligi']}</p>
+            </div>
+        </div>
+    </h:body>
+</html>
