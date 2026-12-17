@@ -30,3 +30,25 @@ function openAnotherPopup() {
     }
     return false;
 }
+
+(function () {
+    function bindAuthAjaxErrorHandler() {
+        if (window.jQuery) {
+            window.jQuery(document).on('pfAjaxError', function (event, xhr) {
+                try {
+                    if (window.PF && PF('statusDialog')) {
+                        PF('statusDialog').hide();
+                    }
+                } catch (e) {}
+                if (xhr && xhr.responseText && xhr.responseText.indexOf('id_page_title') !== -1) {
+                    window.location.reload();
+                }
+            });
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindAuthAjaxErrorHandler);
+    } else {
+        bindAuthAjaxErrorHandler();
+    }
+})();
