@@ -124,7 +124,7 @@
     <ui:include src="../../dialogs/dlg-message.xhtml"/>
     <ui:include src="../../dialogs/dlg-user-info.xhtml"/>
 
-    <p:ajaxStatus onstart="PF('statusDialog').show()" onsuccess="PF('statusDialog').hide()"/>
+    <p:ajaxStatus onstart="PF('statusDialog').show()" onsuccess="PF('statusDialog').hide()" onerror="PF('statusDialog').hide()"/>
     <p:dialog widgetVar="statusDialog" modal="true" draggable="false" closable="false" resizable="false"
               showHeader="false" appendTo="@(body)">
         <p:graphicImage url="/images/ajax-loader.gif"/>
