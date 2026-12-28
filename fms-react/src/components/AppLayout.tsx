@@ -6,10 +6,13 @@ import { Tag } from 'primereact/tag';
 import type { MenuItem } from 'primereact/menuitem';
 import { useAuth } from '../context/AuthContext';
 
+const ADMIN_ROLES = ['architect', 'admin', 'fmsadmin', 'uysadmin', 'ROLE_ADMIN'];
+
 export const AppLayout: React.FC = () => {
-  const { user, branding, modules, signOut } = useAuth();
+  const { user, branding, modules, hasRole, signOut } = useAuth();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const isAdmin = ADMIN_ROLES.some((r) => hasRole(r));
 
   const menuModel = useMemo<MenuItem[]>(() => {
     const items: MenuItem[] = [
@@ -24,6 +27,14 @@ export const AppLayout: React.FC = () => {
         command: () => navigate('/preferences'),
       },
     ];
+
+    if (isAdmin) {
+      items.push({
+        label: 'Kullanıcı Yönetimi',
+        icon: 'pi pi-users',
+        command: () => navigate('/admin/users'),
+      });
+    }
 
     for (const mod of modules) {
       const children: MenuItem[] = (mod.forms || []).map((f) => ({
@@ -40,7 +51,7 @@ export const AppLayout: React.FC = () => {
     }
 
     return items;
-  }, [modules, navigate]);
+  }, [modules, isAdmin, navigate]);
 
   return (
     <div className="min-h-screen flex flex-column surface-ground">

@@ -1,9 +1,12 @@
 import { apiRequest } from './client';
 import type {
   ApiCatalogResponse,
+  AttachmentItemDto,
   BrandingDto,
   FormDefinitionDto,
   HealthResponse,
+  LdapUserCreatePayload,
+  LdapUserDto,
   NavigationModuleDto,
   PagedRecordsDto,
   UserContextDto,
@@ -82,4 +85,93 @@ export const fmsApi = {
     ),
 
   getApiCatalog: () => apiRequest<ApiCatalogResponse>('/api/v1/catalog'),
+
+  // Attachments (GridFS)
+  listAttachments: (projectKey: string, formKey: string, recordId: string) =>
+    apiRequest<{ attachments?: AttachmentItemDto[]; items?: AttachmentItemDto[] }>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records/${encodeURIComponent(recordId)}/attachments`
+    ),
+
+  uploadAttachment: (projectKey: string, formKey: string, recordId: string, file: File) =>
+    apiRequest<Record<string, unknown>>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records/${encodeURIComponent(recordId)}/attachments?filename=${encodeURIComponent(file.name)}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': file.type || 'application/octet-stream',
+        },
+        body: file,
+      }
+    ),
+
+  deleteAttachment: (projectKey: string, formKey: string, recordId: string, fileId: string) =>
+    apiRequest<Record<string, unknown>>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records/${encodeURIComponent(recordId)}/attachments/${encodeURIComponent(fileId)}`,
+      { method: 'DELETE' }
+    ),
+
+  attachmentDownloadUrl: (projectKey: string, formKey: string, recordId: string, fileId: string) =>
+    `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records/${encodeURIComponent(recordId)}/attachments/${encodeURIComponent(fileId)}/download`,
+
+  // Version History
+  listVersions: (projectKey: string, formKey: string, recordId: string) =>
+    apiRequest<{ versions?: Record<string, unknown>[]; items?: Record<string, unknown>[] }>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records/${encodeURIComponent(recordId)}/versions`
+    ),
+
+  // Workflow
+  getWorkflowHistory: (projectKey: string, formKey: string, recordId: string) =>
+    apiRequest<{ history?: Record<string, unknown>[]; steps?: Record<string, unknown>[] }>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records/${encodeURIComponent(recordId)}/workflow/history`
+    ),
+
+  transitionWorkflow: (
+    projectKey: string,
+    formKey: string,
+    recordId: string,
+    payload: { targetState: string; comment?: string }
+  ) =>
+    apiRequest<Record<string, unknown>>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records/${encodeURIComponent(recordId)}/workflow/transition`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  // Admin LDAP Users
+  listAdminRoles: () => apiRequest<{ roles: string[]; count: number }>('/api/v1/admin/users/roles'),
+
+  getAdminUser: (uid: string) =>
+    apiRequest<LdapUserDto>(`/api/v1/admin/users/${encodeURIComponent(uid)}`),
+
+  createAdminUser: (payload: LdapUserCreatePayload) =>
+    apiRequest<LdapUserDto>('/api/v1/admin/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  addAdminUserRoles: (uid: string, roles: string[]) =>
+    apiRequest<{ uid: string; roles: string[] }>(
+      `/api/v1/admin/users/${encodeURIComponent(uid)}/roles`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ roles }),
+      }
+    ),
+
+  removeAdminUserRole: (uid: string, role: string) =>
+    apiRequest<{ uid: string; roles: string[] }>(
+      `/api/v1/admin/users/${encodeURIComponent(uid)}/roles/${encodeURIComponent(role)}`,
+      { method: 'DELETE' }
+    ),
+
+  resetAdminUserPassword: (uid: string, newPassword?: string) =>
+    apiRequest<{ uid: string; status: string; passwordGenerated: boolean }>(
+      `/api/v1/admin/users/${encodeURIComponent(uid)}/reset-password`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ newPassword: newPassword || null }),
+      }
+    ),
 };

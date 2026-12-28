@@ -11,6 +11,7 @@ import { Toolbar } from 'primereact/toolbar';
 import { ApiClientError } from '../api/client';
 import { fmsApi } from '../api/endpoints';
 import type { FormDefinitionDto, FormFieldDto } from '../api/types';
+import { RecordDetailDrawer } from '../components/RecordDetailDrawer';
 
 export const DynamicFormPage: React.FC = () => {
   const { projectKey = '', formKey = '' } = useParams();
@@ -26,6 +27,7 @@ export const DynamicFormPage: React.FC = () => {
   const [dialogVisible, setDialogVisible] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
+  const [detailRecordId, setDetailRecordId] = useState<string | null>(null);
 
   const visibleFields: FormFieldDto[] = (metadata?.fields || []).filter(
     (f) => f.rendered !== false
@@ -161,22 +163,42 @@ export const DynamicFormPage: React.FC = () => {
         ))}
         <Column
           header="İşlemler"
-          style={{ width: '9rem' }}
-          body={(row: Record<string, unknown>) => (
-            <div className="flex gap-2">
-              <Button icon="pi pi-pencil" rounded text size="small" onClick={() => openEdit(row)} />
-              <Button
-                icon="pi pi-trash"
-                rounded
-                text
-                severity="danger"
-                size="small"
-                onClick={() => void deleteRecord(row)}
-              />
-            </div>
-          )}
+          style={{ width: '11rem' }}
+          body={(row: Record<string, unknown>) => {
+            const id = String(row._id ?? row.id ?? '');
+            return (
+              <div className="flex gap-1">
+                <Button
+                  icon="pi pi-folder-open"
+                  rounded
+                  text
+                  size="small"
+                  tooltip="Ekler / Sürümler / İş Akışı"
+                  disabled={!id}
+                  onClick={() => setDetailRecordId(id)}
+                />
+                <Button icon="pi pi-pencil" rounded text size="small" onClick={() => openEdit(row)} />
+                <Button
+                  icon="pi pi-trash"
+                  rounded
+                  text
+                  severity="danger"
+                  size="small"
+                  onClick={() => void deleteRecord(row)}
+                />
+              </div>
+            );
+          }}
         />
       </DataTable>
+
+      <RecordDetailDrawer
+        visible={detailRecordId !== null}
+        onHide={() => setDetailRecordId(null)}
+        projectKey={projectKey}
+        formKey={formKey}
+        recordId={detailRecordId}
+      />
 
       <Dialog
         header={editingId ? 'Kaydı Düzenle' : 'Yeni Kayıt'}

@@ -7,6 +7,7 @@ import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DynamicFormPage } from './pages/DynamicFormPage';
 import { PreferencesPage } from './pages/PreferencesPage';
+import { AdminUsersPage } from './pages/AdminUsersPage';
 
 const AppRoutes: React.FC = () => {
   const { user, loading } = useAuth();
@@ -28,6 +29,7 @@ const AppRoutes: React.FC = () => {
       <Route element={<AppLayout />}>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
+        <Route path="/admin/users" element={<AdminUsersPage />} />
         <Route path="/forms/:projectKey/:formKey" element={<DynamicFormPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>

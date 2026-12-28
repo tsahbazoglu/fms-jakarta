@@ -98,3 +98,28 @@ export interface ApiCatalogResponse {
   count: number;
   endpoints: ApiCatalogEndpoint[];
 }
+
+export interface AttachmentItemDto {
+  id?: string;
+  fileId?: string;
+  filename?: string;
+  length?: number;
+  uploadDate?: string;
+  contentType?: string;
+}
+
+export interface LdapUserDto {
+  uid: string;
+  email?: string | null;
+  roles: string[];
+  passwordGenerated?: boolean;
+}
+
+export interface LdapUserCreatePayload {
+  uid: string;
+  firstName?: string;
+  lastName?: string;
+  email: string;
+  password?: string;
+  roles?: string[];
+}
