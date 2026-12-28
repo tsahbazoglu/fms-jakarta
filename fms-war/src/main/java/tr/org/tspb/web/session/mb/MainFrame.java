@@ -83,6 +83,7 @@ import tr.org.tspb.service.FormService;
 import tr.org.tspb.datamodel.pojo.DatabaseUser;
 import tr.org.tspb.outsider.intr.EsignDoor;
 import tr.org.tspb.table.MasakMB;
+import tr.org.tspb.web.service.NavigationService;
 
 /**
  *
@@ -227,6 +228,9 @@ public class MainFrame implements Serializable {
     @Inject
     private EsignDoor esignDoor;
 
+    @Inject
+    private NavigationService navigationService;
+
     public MainFrame() {
 
     }
@@ -241,12 +245,7 @@ public class MainFrame implements Serializable {
         currEnumPage = EnumPage.WELCOME_PAGE;
 
         try {
-            accordionItems = repositoryService.createModuleList();
-            for (ModuleItem mItem : accordionItems) {
-                List<FormDef> forms = createFormSelectItems(mItem);
-                mItem.createList(forms);
-            }
-
+            accordionItems = navigationService.loadModuleItems(loginController.getRolesAsSet());
             menuModel = new MenuModelCreator(accordionItems).getModel();
 
         } catch (FormConfigException | NullNotExpectedException ex) {
@@ -490,40 +489,6 @@ public class MainFrame implements Serializable {
 
     private boolean makeDecision() {
         return true;
-    }
-
-    private List<FormDef> createFormSelectItems(ModuleItem moduleItem) {
-
-        List<FormItem> formItems = repositoryService.findModuleForms(moduleItem);
-
-        formItems.addAll(repositoryService.findModuleFormsSchemaVersion110(
-                moduleItem));
-
-        Collections.sort(formItems, new Comparator<FormItem>() {
-            Collator myCollator = Collator.getInstance();
-
-            @Override
-            public int compare(FormItem t1, FormItem t2) {
-
-                return Integer.compare(t1.getMenuOrder(), t2.getMenuOrder());
-            }
-        });
-
-        List<FormDef> listOfFormInfo = new ArrayList<>();
-        boolean isArchitect = loginController.isUserInRole(ProjectConstants.ARCHITECT_ROLE);
-
-        for (FormItem formItem : formItems) {
-            String info = formItem.getKey().
-                    concat(COMMA).
-                    concat(moduleItem.
-                            getProjectKey());
-
-            String formCode = isArchitect ? formItem.getForm() : null;
-            FormDef formDef = new FormDef(info, formItem.getRawName(), formCode);
-
-            listOfFormInfo.add(formDef);
-        }
-        return listOfFormInfo;
     }
 
     public String makeRequiredAction() {
