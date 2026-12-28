@@ -19,7 +19,7 @@ public class EmailNotificationServiceTest {
                 new Document(VALUE, "APPROVE_MAIL").append(LABEL, "Onay E-postası"),
                 new Document(VALUE, "REJECT_MAIL").append(LABEL, "Red E-postası"))));
 
-        EmailNotificationService service = new EmailNotificationService(null, null, null);
+        EmailNotificationService service = new EmailNotificationService(null, null);
         List<EmailNotificationService.EmailTypeOption> types = service.listEmailTypes(actions);
 
         assertEquals(2, types.size());
@@ -41,7 +41,7 @@ public class EmailNotificationServiceTest {
                 new Class<?>[]{MongoDbUtilIntr.class},
                 (proxy, method, args) -> "findOne".equals(method.getName()) ? msgDoc : null);
 
-        EmailNotificationService service = new EmailNotificationService(fakeMongo, null, null);
+        EmailNotificationService service = new EmailNotificationService(fakeMongo, null);
         EmailNotificationService.EmailPreview preview = service.buildPreview(
                 null, actions, "uysdb", Map.of("name", "Test"), null);
 
@@ -51,7 +51,7 @@ public class EmailNotificationServiceTest {
 
     @Test
     public void validatesRequiredFieldsOnSendEmail() {
-        EmailNotificationService service = new EmailNotificationService(null, null, null);
+        EmailNotificationService service = new EmailNotificationService(null, null);
         try {
             service.sendEmail("", "Subj", "Body", null);
             fail("Expected EmailValidationException");

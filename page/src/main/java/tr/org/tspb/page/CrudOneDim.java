@@ -55,7 +55,6 @@ import tr.org.tspb.common.qualifier.MyCtrlServiceQualifier;
 import tr.org.tspb.common.qualifier.MyLoginQualifier;
 import tr.org.tspb.common.services.AppScopeSrvCtrl;
 import tr.org.tspb.common.services.BaseService;
-import tr.org.tspb.common.services.LdapService;
 import tr.org.tspb.common.services.LoginController;
 import tr.org.tspb.common.services.MailService;
 import tr.org.tspb.service.RepositoryService;
@@ -68,7 +67,6 @@ import tr.org.tspb.datamodel.dao.MyMap;
 import tr.org.tspb.datamodel.dao.MyNotifies;
 import tr.org.tspb.datamodel.dao.TagEvent;
 import tr.org.tspb.constants.exceptions.FormConfigException;
-import tr.org.tspb.constants.exceptions.LdapException;
 import tr.org.tspb.constants.exceptions.NullNotExpectedException;
 import tr.org.tspb.constants.exceptions.UserException;
 import tr.org.tspb.factory.qualifier.OgmCreatorQualifier;
@@ -123,9 +121,6 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
 
     @Inject
     private BaseService baseService;
-
-    @Inject
-    private LdapService ldapService;
 
     @Inject
     private MailService mailService;
@@ -661,7 +656,7 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
         listFileData = repositoryService.findGridFsFileList(myCommonRecordID);
     }
 
-    public ObjectId saveObject(FmsForm myForm, LoginController loginMB, MyMap crudObject) throws UserException, MessagingException, NullNotExpectedException, LdapException, FormConfigException {
+    public ObjectId saveObject(FmsForm myForm, LoginController loginMB, MyMap crudObject) throws UserException, MessagingException, NullNotExpectedException, FormConfigException {
 
         Object loginFkFieldValue = crudObject.get(formService.getMyForm().getLoginFkField());
 
@@ -692,7 +687,7 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
         return returnID;
     }
 
-    private ObjectId saveOneDimensionObject(Document operatedObject, String username, FmsForm myForm, String ip, String sessionId) throws MessagingException, NullNotExpectedException, LdapException, FormConfigException, UserException {
+    private ObjectId saveOneDimensionObject(Document operatedObject, String username, FmsForm myForm, String ip, String sessionId) throws MessagingException, NullNotExpectedException, FormConfigException, UserException {
 
         FmsForm inode = (FmsForm) operatedObject.get(INODE);
         operatedObject.remove(INODE);//just to sutisfy the icefaces

@@ -28,11 +28,9 @@ import org.bson.types.Code;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import tr.org.tspb.common.services.LdapService;
 import tr.org.tspb.common.services.MailService;
 import tr.org.tspb.converter.base.BsonConverter;
 import tr.org.tspb.datamodel.dao.FmsForm;
-import tr.org.tspb.datamodel.pojo.MyLdapUser;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
@@ -61,17 +59,13 @@ public class EmailNotificationService {
     @Inject
     private MailService mailService;
 
-    @Inject
-    private LdapService ldapService;
-
     public EmailNotificationService() {
     }
 
     /** Constructor for unit testing. */
-    public EmailNotificationService(MongoDbUtilIntr mongoDbUtil, MailService mailService, LdapService ldapService) {
+    public EmailNotificationService(MongoDbUtilIntr mongoDbUtil, MailService mailService) {
         this.mongoDbUtil = mongoDbUtil;
         this.mailService = mailService;
-        this.ldapService = ldapService;
     }
 
     public static class EmailValidationException extends RuntimeException {
@@ -181,11 +175,6 @@ public class EmailNotificationService {
         }
 
         Map<String, Object> updateMap = crudObject != null ? new HashMap<>(crudObject) : new HashMap<>();
-
-        String applicationJavaFunction = objectEmail.getString("applicationJavaFunction");
-        if ("updateLdapRecord(updateMap)".equals(applicationJavaFunction) && ldapService != null) {
-            ldapService.updatePswd(new MyLdapUser(updateMap).getUid());
-        }
 
         Document enrichedCrudObject = enrichCrudObject(myForm, updateMap);
 

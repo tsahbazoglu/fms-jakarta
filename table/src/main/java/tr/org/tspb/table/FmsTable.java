@@ -54,11 +54,9 @@ import tr.org.tspb.util.tools.MongoDbVersion;
 import tr.org.tspb.constants.exceptions.NullNotExpectedException;
 import tr.org.tspb.common.services.LoginController;
 import tr.org.tspb.util.crypt.RandomString;
-import tr.org.tspb.common.services.LdapService;
 import tr.org.tspb.common.services.MailService;
 import tr.org.tspb.service.RepositoryService;
 import tr.org.tspb.constants.exceptions.FormConfigException;
-import tr.org.tspb.constants.exceptions.LdapException;
 import tr.org.tspb.constants.exceptions.MongoOrmFailedException;
 import tr.org.tspb.constants.exceptions.UserException;
 import tr.org.tspb.converter.props.MessageBundleLoader;
@@ -75,9 +73,6 @@ import tr.org.tspb.datamodel.pojo.UserDetail;
  * @author Telman Şahbazoğlu
  */
 public abstract class FmsTable extends FmsTableView {
-
-    @Inject
-    LdapService ldapService;
 
     @Inject
     MailService mailService;
@@ -339,7 +334,7 @@ public abstract class FmsTable extends FmsTableView {
         return saveOneDimensionObject(operatedObject, username, myForm, ip, "payment-service-no-session");
     }
 
-    public ObjectId saveOneDimensionObject(Document operatedObject, String username, FmsForm myForm, String ip, String sessionId) throws MessagingException, NullNotExpectedException, LdapException, FormConfigException, MongoOrmFailedException, UserException {
+    public ObjectId saveOneDimensionObject(Document operatedObject, String username, FmsForm myForm, String ip, String sessionId) throws MessagingException, NullNotExpectedException, FormConfigException, MongoOrmFailedException, UserException {
 
         FmsForm inode = (FmsForm) operatedObject.get(INODE);
         operatedObject.remove(INODE);//just to sutisfy the icefaces
@@ -649,7 +644,7 @@ public abstract class FmsTable extends FmsTableView {
         return null;
     }
 
-    public ObjectId saveObject(FmsForm myForm, LoginController loginMB, MyMap crudObject) throws UserException, MessagingException, NullNotExpectedException, LdapException, FormConfigException, MongoOrmFailedException {
+    public ObjectId saveObject(FmsForm myForm, LoginController loginMB, MyMap crudObject) throws UserException, MessagingException, NullNotExpectedException, FormConfigException, MongoOrmFailedException {
 
         Object loginFkFieldValue = crudObject.get(formService.getMyForm().getLoginFkField());
 

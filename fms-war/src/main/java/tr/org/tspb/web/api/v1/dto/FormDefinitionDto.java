@@ -22,6 +22,8 @@ public class FormDefinitionDto {
     private String constantNote;
     private boolean historyRendered;
     private String versionCollection;
+    private String loginFkField;
+    private String adminAndViewerRole;
     private List<FormFieldDto> fields;
 
     public FormDefinitionDto() {
@@ -145,6 +147,22 @@ public class FormDefinitionDto {
 
     public void setVersionCollection(String versionCollection) {
         this.versionCollection = versionCollection;
+    }
+
+    public String getLoginFkField() {
+        return loginFkField;
+    }
+
+    public void setLoginFkField(String loginFkField) {
+        this.loginFkField = loginFkField;
+    }
+
+    public String getAdminAndViewerRole() {
+        return adminAndViewerRole;
+    }
+
+    public void setAdminAndViewerRole(String adminAndViewerRole) {
+        this.adminAndViewerRole = adminAndViewerRole;
     }
 
     public List<FormFieldDto> getFields() {

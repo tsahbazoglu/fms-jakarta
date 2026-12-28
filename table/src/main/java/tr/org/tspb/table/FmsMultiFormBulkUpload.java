@@ -64,7 +64,6 @@ import static tr.org.tspb.constants.ProjectConstants.VALUE;
 import tr.org.tspb.converter.props.MessageBundleLoader;
 import tr.org.tspb.datamodel.dao.*;
 import tr.org.tspb.constants.exceptions.FormConfigException;
-import tr.org.tspb.constants.exceptions.LdapException;
 import tr.org.tspb.constants.exceptions.MongoOrmFailedException;
 import tr.org.tspb.constants.exceptions.NullNotExpectedException;
 import tr.org.tspb.constants.exceptions.UserException;
@@ -918,7 +917,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
     private ObjectId saveObject(FmsForm myForm, LoginController loginMB,
                                 MyMap crudObject, FmsForm fmsForm)
             throws UserException, MessagingException, NullNotExpectedException,
-            LdapException, FormConfigException, MongoOrmFailedException {
+            FormConfigException, MongoOrmFailedException {
 
         Object loginFkFieldValue = crudObject.get(fmsForm.getLoginFkField());
 
@@ -972,7 +971,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
     private ObjectId saveOneDimensionObject(Document operatedObject,
                                             String username,
                                             FmsForm myForm, String ip, String sessionId)
-            throws MessagingException, NullNotExpectedException, LdapException,
+            throws MessagingException, NullNotExpectedException,
             FormConfigException, MongoOrmFailedException, UserException {
 
         FmsForm inode = (FmsForm) operatedObject.get(INODE);

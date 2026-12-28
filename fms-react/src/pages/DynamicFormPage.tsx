@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Card } from 'primereact/card';
 import { DataTable } from 'primereact/datatable';
@@ -6,13 +6,15 @@ import { Column } from 'primereact/column';
 import { Button } from 'primereact/button';
 import { Dialog } from 'primereact/dialog';
 import { InputText } from 'primereact/inputtext';
+import { Tag } from 'primereact/tag';
 import { Toast } from 'primereact/toast';
-import { Toolbar } from 'primereact/toolbar';
 import { ApiClientError } from '../api/client';
 import { fmsApi } from '../api/endpoints';
 import type { FormDefinitionDto, FormFieldDto } from '../api/types';
 import { RecordDetailDrawer } from '../components/RecordDetailDrawer';
 import { FormBulkActionsDialog } from '../components/FormBulkActionsDialog';
+import { DynamicFieldInput } from '../components/DynamicFieldInput';
+import { resolveFormRoute } from '../utils/formRouting';
 
 export const DynamicFormPage: React.FC = () => {
   const { projectKey = '', formKey = '' } = useParams();
@@ -25,16 +27,27 @@ export const DynamicFormPage: React.FC = () => {
   const [page, setPage] = useState(0);
   const [rows, setRows] = useState(20);
   const [loading, setLoading] = useState(false);
+  const [quickFilter, setQuickFilter] = useState('');
 
   const [dialogVisible, setDialogVisible] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
+  const [draftLabels, setDraftLabels] = useState<Record<string, string>>({});
   const [detailRecordId, setDetailRecordId] = useState<string | null>(null);
   const [bulkVisible, setBulkVisible] = useState(false);
 
-  const visibleFields: FormFieldDto[] = (metadata?.fields || []).filter(
-    (f) => f.rendered !== false
+  const visibleFields: FormFieldDto[] = useMemo(
+    () => (metadata?.fields || []).filter((f) => f.rendered !== false),
+    [metadata]
   );
+
+  const displayedRecords = useMemo(() => {
+    const q = quickFilter.trim().toLowerCase();
+    if (!q) return records;
+    return records.filter((row) =>
+      Object.values(row).some((v) => v != null && String(v).toLowerCase().includes(q))
+    );
+  }, [records, quickFilter]);
 
   const showError = (err: unknown, fallback: string) => {
     const detail = err instanceof ApiClientError ? err.message : fallback;
@@ -46,15 +59,31 @@ export const DynamicFormPage: React.FC = () => {
       if (!projectKey || !formKey) return;
       setLoading(true);
       try {
-        const [meta, paged] = await Promise.all([
+        const [metaRes, pagedRes] = await Promise.allSettled([
           fmsApi.getFormMetadata(projectKey, formKey),
           fmsApi.listFormRecords(projectKey, formKey, targetPage, targetRows),
         ]);
-        setMetadata(meta);
-        setRecords(paged.items || []);
-        setTotalRecords(paged.total || 0);
-      } catch (err) {
-        showError(err, 'Form verileri yüklenirken bir hata oluştu.');
+        if (metaRes.status === 'fulfilled') {
+          const meta = metaRes.value;
+          const expectedRoute = resolveFormRoute(projectKey, formKey, meta.dimension, meta.formType);
+          const currentRoute = `/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}`;
+          if (expectedRoute !== currentRoute) {
+            navigate(expectedRoute, { replace: true });
+            return;
+          }
+          setMetadata(meta);
+        } else {
+          setMetadata(null);
+          showError(metaRes.reason, 'Form tanımı yüklenirken bir hata oluştu.');
+        }
+        if (pagedRes.status === 'fulfilled') {
+          setRecords(pagedRes.value.items || []);
+          setTotalRecords(pagedRes.value.total || 0);
+        } else {
+          setRecords([]);
+          setTotalRecords(0);
+          showError(pagedRes.reason, 'Form verileri yüklenirken bir hata oluştu.');
+        }
       } finally {
         setLoading(false);
       }
@@ -64,12 +93,14 @@ export const DynamicFormPage: React.FC = () => {
 
   useEffect(() => {
     setPage(0);
+    setQuickFilter('');
     void loadData(0, rows);
   }, [projectKey, formKey, rows, loadData]);
 
   const openNew = () => {
     setEditingId(null);
     setDraft({});
+    setDraftLabels({});
     setDialogVisible(true);
   };
 
@@ -77,11 +108,15 @@ export const DynamicFormPage: React.FC = () => {
     const id = String(row._id ?? row.id ?? '');
     setEditingId(id || null);
     const nextDraft: Record<string, string> = {};
+    const nextLabels: Record<string, string> = {};
     for (const f of visibleFields) {
       const val = row[f.key];
       nextDraft[f.key] = val != null ? String(val) : '';
+      const lbl = row[`${f.key}_label`];
+      if (lbl != null) nextLabels[f.key] = String(lbl);
     }
     setDraft(nextDraft);
+    setDraftLabels(nextLabels);
     setDialogVisible(true);
   };
 
@@ -114,108 +149,139 @@ export const DynamicFormPage: React.FC = () => {
   };
 
   return (
-    <Card title={metadata?.title || metadata?.name || formKey} subTitle={`${projectKey} / ${formKey}`}>
+    <div className="flex flex-column gap-3">
       <Toast ref={toast} />
 
-      <Toolbar
-        className="mb-3"
-        start={
-          <div className="flex gap-2">
-            <Button label="Yeni Kayıt" icon="pi pi-plus" size="small" onClick={openNew} />
-            <Button
-              label="Toplu İşlemler"
-              icon="pi pi-bolt"
-              severity="secondary"
-              outlined
-              size="small"
-              onClick={() => setBulkVisible(true)}
-            />
+      <div className="flex flex-wrap align-items-center justify-content-between gap-3">
+        <div>
+          <div className="text-xs font-semibold uppercase text-500 mb-1">
+            {projectKey} / {formKey}
           </div>
-        }
-        end={
-          <div className="flex gap-2">
-            <Button
-              label="Pivot Görünümü"
-              icon="pi pi-th-large"
-              severity="secondary"
-              outlined
-              size="small"
-              onClick={() =>
-                navigate(`/pivot/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}`)
-              }
-            />
-            <Button
-              label="Yenile"
-              icon="pi pi-refresh"
-              severity="secondary"
-              outlined
-              size="small"
-              onClick={() => void loadData(page, rows)}
-            />
+          <div className="flex align-items-center gap-2">
+            <h1 className="m-0 text-2xl font-bold text-900">
+              {metadata?.title || metadata?.name || formKey}
+            </h1>
+            <Tag value={`${totalRecords} kayıt`} severity="info" rounded />
           </div>
-        }
-      />
+        </div>
 
-      <DataTable
-        value={records}
-        lazy
-        paginator
-        first={page * rows}
-        rows={rows}
-        totalRecords={totalRecords}
-        loading={loading}
-        size="small"
-        stripedRows
-        emptyMessage="Kayıt bulunamadı."
-        onPage={(e) => {
-          const nextPage = e.page ?? 0;
-          const nextRows = e.rows ?? rows;
-          setPage(nextPage);
-          setRows(nextRows);
-          void loadData(nextPage, nextRows);
-        }}
-      >
-        {visibleFields.slice(0, 8).map((field) => (
+        <div className="flex flex-wrap gap-2">
+          <Button label="Yeni Kayıt" icon="pi pi-plus" size="small" onClick={openNew} />
+          <Button
+            label="Toplu İşlemler"
+            icon="pi pi-bolt"
+            severity="secondary"
+            outlined
+            size="small"
+            onClick={() => setBulkVisible(true)}
+          />
+          <Button
+            label="Pivot"
+            icon="pi pi-th-large"
+            severity="secondary"
+            outlined
+            size="small"
+            onClick={() =>
+              navigate(`/pivot/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}`)
+            }
+          />
+          <Button
+            icon="pi pi-refresh"
+            severity="secondary"
+            outlined
+            size="small"
+            tooltip="Yenile"
+            onClick={() => void loadData(page, rows)}
+          />
+        </div>
+      </div>
+
+      <Card>
+        <div className="mb-3 flex justify-content-between align-items-center flex-wrap gap-2">
+          <span className="p-input-icon-left w-full md:w-22rem">
+            <i className="pi pi-search" />
+            <InputText
+              value={quickFilter}
+              onChange={(e) => setQuickFilter(e.target.value)}
+              placeholder="Sayfadaki kayıtlarda ara..."
+              className="w-full p-inputtext-sm"
+            />
+          </span>
+          <span className="text-xs text-500">
+            Sayfa {page + 1} • {rows} kayıt / sayfa
+          </span>
+        </div>
+
+        <DataTable
+          value={displayedRecords}
+          lazy
+          paginator
+          first={page * rows}
+          rows={rows}
+          rowsPerPageOptions={[10, 20, 50]}
+          totalRecords={totalRecords}
+          loading={loading}
+          size="small"
+          stripedRows
+          emptyMessage="Bu formda henüz kayıt bulunmuyor."
+          onPage={(e) => {
+            const nextPage = e.page ?? 0;
+            const nextRows = e.rows ?? rows;
+            setPage(nextPage);
+            setRows(nextRows);
+            void loadData(nextPage, nextRows);
+          }}
+        >
+          {visibleFields.slice(0, 8).map((field) => (
+            <Column
+              key={field.key}
+              field={field.key}
+              header={field.shortName || field.name || field.key}
+              body={(row: Record<string, unknown>) => {
+                const display = row[`${field.key}_label`] ?? row[field.key];
+                return display != null ? String(display) : '';
+              }}
+            />
+          ))}
           <Column
-            key={field.key}
-            field={field.key}
-            header={field.shortName || field.name || field.key}
+            header="İşlemler"
+            style={{ width: '9.5rem' }}
             body={(row: Record<string, unknown>) => {
-              const val = row[field.key];
-              return val != null ? String(val) : '';
+              const id = String(row._id ?? row.id ?? '');
+              return (
+                <div className="flex gap-1">
+                  <Button
+                    icon="pi pi-folder-open"
+                    rounded
+                    text
+                    size="small"
+                    tooltip="Ekler / Sürümler / İş Akışı"
+                    disabled={!id}
+                    onClick={() => setDetailRecordId(id)}
+                  />
+                  <Button
+                    icon="pi pi-pencil"
+                    rounded
+                    text
+                    size="small"
+                    tooltip="Düzenle"
+                    onClick={() => openEdit(row)}
+                  />
+                  <Button
+                    icon="pi pi-trash"
+                    rounded
+                    text
+                    severity="danger"
+                    size="small"
+                    tooltip="Sil"
+                    onClick={() => void deleteRecord(row)}
+                  />
+                </div>
+              );
             }}
           />
-        ))}
-        <Column
-          header="İşlemler"
-          style={{ width: '11rem' }}
-          body={(row: Record<string, unknown>) => {
-            const id = String(row._id ?? row.id ?? '');
-            return (
-              <div className="flex gap-1">
-                <Button
-                  icon="pi pi-folder-open"
-                  rounded
-                  text
-                  size="small"
-                  tooltip="Ekler / Sürümler / İş Akışı"
-                  disabled={!id}
-                  onClick={() => setDetailRecordId(id)}
-                />
-                <Button icon="pi pi-pencil" rounded text size="small" onClick={() => openEdit(row)} />
-                <Button
-                  icon="pi pi-trash"
-                  rounded
-                  text
-                  severity="danger"
-                  size="small"
-                  onClick={() => void deleteRecord(row)}
-                />
-              </div>
-            );
-          }}
-        />
-      </DataTable>
+        </DataTable>
+      </Card>
 
       <RecordDetailDrawer
         visible={detailRecordId !== null}
@@ -236,7 +302,7 @@ export const DynamicFormPage: React.FC = () => {
       <Dialog
         header={editingId ? 'Kaydı Düzenle' : 'Yeni Kayıt'}
         visible={dialogVisible}
-        style={{ width: '36rem' }}
+        style={{ width: '44rem', maxWidth: '95vw' }}
         onHide={() => setDialogVisible(false)}
         footer={
           <div className="flex justify-content-end gap-2">
@@ -251,23 +317,25 @@ export const DynamicFormPage: React.FC = () => {
           </div>
         }
       >
-        <div className="flex flex-column gap-3 pt-2">
+        <div className="grid pt-2">
           {visibleFields.map((field) => (
-            <div key={field.key} className="flex flex-column gap-1">
-              <label htmlFor={`fld_${field.key}`} className="font-medium text-800">
+            <div key={field.key} className="col-12 md:col-6 flex flex-column gap-1">
+              <label htmlFor={`fld_${field.key}`} className="font-medium text-sm text-800">
                 {field.name || field.key}
-                {field.required ? ' *' : ''}
+                {field.required ? <span className="text-red-500"> *</span> : null}
               </label>
-              <InputText
-                id={`fld_${field.key}`}
+              <DynamicFieldInput
+                projectKey={projectKey}
+                formKey={formKey}
+                field={field}
                 value={draft[field.key] ?? ''}
-                disabled={Boolean(field.readOnly)}
-                onChange={(e) => setDraft((prev) => ({ ...prev, [field.key]: e.target.value }))}
+                displayLabel={draftLabels[field.key]}
+                onChange={(nextVal) => setDraft((prev) => ({ ...prev, [field.key]: nextVal }))}
               />
             </div>
           ))}
         </div>
       </Dialog>
-    </Card>
+    </div>
   );
 };

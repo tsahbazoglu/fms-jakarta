@@ -7,7 +7,6 @@ import static tr.org.tspb.constants.ProjectConstants.*;
 import htmlflow.HtmlFlow;
 import htmlflow.HtmlView;
 import javax.security.auth.Subject;
-import tr.org.tspb.constants.exceptions.LdapException;
 import tr.org.tspb.util.service.DlgCtrl;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -20,7 +19,6 @@ import java.util.Map;
 import jakarta.annotation.PostConstruct;
 import jakarta.faces.context.FacesContext;
 import jakarta.mail.MessagingException;
-import javax.naming.NamingException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -61,9 +59,6 @@ public class LoginController implements Serializable {
 
     @Inject
     MailService mailService;
-
-    @Inject
-    LdapService ldapService;
 
     @Inject
     BaseService baseService;
@@ -683,15 +678,8 @@ public class LoginController implements Serializable {
         return null;
     }
 
-    public void localSendPassword() throws NamingException, Exception {
-        if (forgetUsername == null) {
-            return;
-        }
-
-        ldapService.updatePswdAndNotifyUser(forgetUsername);
-        dialogStep = 4;
-        dialogController.showPopup((String) dialogMap.get(dialogStep));
-
+    public void localSendPassword() throws Exception {
+        throw new UnsupportedOperationException("Password management is handled externally by dadhawk-auth.");
     }
 
     public String diaologBack() {

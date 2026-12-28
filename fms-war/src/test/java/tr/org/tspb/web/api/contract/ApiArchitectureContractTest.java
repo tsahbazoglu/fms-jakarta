@@ -20,7 +20,6 @@ import tr.org.tspb.service.BulkCopyService;
 import tr.org.tspb.service.BulkUploadService;
 import tr.org.tspb.service.EmailNotificationService;
 import tr.org.tspb.service.FieldLookupService;
-import tr.org.tspb.service.LdapUserAdminService;
 import tr.org.tspb.service.MasakRiskService;
 import tr.org.tspb.service.PivotDataService;
 import tr.org.tspb.service.RecordVersionService;
@@ -36,7 +35,6 @@ import tr.org.tspb.web.service.FreeDesignService;
 import tr.org.tspb.web.service.I18nService;
 import tr.org.tspb.web.service.NavigationService;
 import tr.org.tspb.web.service.OpenApiService;
-import tr.org.tspb.web.service.PasswordService;
 import tr.org.tspb.web.service.SurveyService;
 import tr.org.tspb.web.service.TuikImportService;
 import tr.org.tspb.web.service.UserPreferencesService;
@@ -58,7 +56,6 @@ public class ApiArchitectureContractTest {
             I18nService.class,
             NavigationService.class,
             OpenApiService.class,
-            PasswordService.class,
             SurveyService.class,
             TuikImportService.class,
             UserPreferencesService.class,
@@ -67,7 +64,6 @@ public class ApiArchitectureContractTest {
             BulkUploadService.class,
             EmailNotificationService.class,
             FieldLookupService.class,
-            LdapUserAdminService.class,
             MasakRiskService.class,
             PivotDataService.class,
             RecordVersionService.class,
@@ -79,7 +75,7 @@ public class ApiArchitectureContractTest {
         assertEquals("/api", ApiPathPrinter.detectApplicationPath());
 
         List<ApiPathPrinter.EndpointInfo> endpoints = ApiPathPrinter.scanEndpoints("/");
-        assertTrue("Expected at least 74 endpoints, found " + endpoints.size(), endpoints.size() >= 74);
+        assertTrue("Expected at least 67 endpoints, found " + endpoints.size(), endpoints.size() >= 67);
 
         Set<String> seen = new HashSet<>();
         for (ApiPathPrinter.EndpointInfo ep : endpoints) {
@@ -105,7 +101,6 @@ public class ApiArchitectureContractTest {
                 "/api/v1/preferences",
                 "/api/v1/navigation/modules",
                 "/api/v1/schemas",
-                "/api/v1/account/password",
                 "/api/v1/exports",
                 "/api/v1/surveys/{surveyKey}",
                 "/api/v1/forms/{projectKey}/{formKey}",
@@ -123,8 +118,7 @@ public class ApiArchitectureContractTest {
                 "/api/v1/free-forms/{projectKey}/{formKey}/records",
                 "/api/v1/masak/catalog",
                 "/api/v1/masak/risks",
-                "/api/v1/imports/imim-tuik/xlsx",
-                "/api/v1/admin/users/roles"
+                "/api/v1/imports/imim-tuik/xlsx"
         );
         for (String required : requiredCorePaths) {
             assertTrue("Missing required core API path: " + required, uris.contains(required));

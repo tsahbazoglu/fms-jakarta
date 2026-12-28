@@ -17,7 +17,6 @@ import jakarta.faces.context.FacesContext;
 import jakarta.faces.event.ValueChangeEvent;
 import jakarta.faces.model.SelectItem;
 import jakarta.inject.Inject;
-import javax.naming.Reference;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.primefaces.model.FilterMeta;
@@ -220,10 +219,6 @@ public abstract class AbstractViewer implements FmsOnFlyData, Serializable {
 
     public String getInputPhone() {
         return ComponentType.inputPhone.name();
-    }
-
-    public void setSelectProperties(Reference selectProperties) {
-        throw new UnsupportedOperationException(NOT_SUPPORTED_YET);
     }
 
     public void setUysApplicationMB(AppScopeSrvCtrl uysApplicationMB) {

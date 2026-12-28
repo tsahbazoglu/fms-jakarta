@@ -11,6 +11,8 @@ public class NavigationFormDto {
     private String label;
     private String rawLabel;
     private String formCode;
+    private Integer dimension;
+    private String formType;
 
     public NavigationFormDto() {
     }
@@ -22,12 +24,26 @@ public class NavigationFormDto {
             String label,
             String rawLabel,
             String formCode) {
+        this(formKey, projectKey, value, label, rawLabel, formCode, null, null);
+    }
+
+    public NavigationFormDto(
+            String formKey,
+            String projectKey,
+            String value,
+            String label,
+            String rawLabel,
+            String formCode,
+            Integer dimension,
+            String formType) {
         this.formKey = formKey;
         this.projectKey = projectKey;
         this.value = value;
         this.label = label;
         this.rawLabel = rawLabel;
         this.formCode = formCode;
+        this.dimension = dimension;
+        this.formType = formType;
     }
 
     public String getFormKey() {
@@ -76,5 +92,21 @@ public class NavigationFormDto {
 
     public void setFormCode(String formCode) {
         this.formCode = formCode;
+    }
+
+    public Integer getDimension() {
+        return dimension;
+    }
+
+    public void setDimension(Integer dimension) {
+        this.dimension = dimension;
+    }
+
+    public String getFormType() {
+        return formType;
+    }
+
+    public void setFormType(String formType) {
+        this.formType = formType;
     }
 }

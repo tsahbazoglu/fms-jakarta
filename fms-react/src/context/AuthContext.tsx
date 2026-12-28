@@ -3,6 +3,14 @@ import { ApiClientError, setStoredToken } from '../api/client';
 import { fmsApi } from '../api/endpoints';
 import type { BrandingDto, NavigationModuleDto, UserContextDto } from '../api/types';
 
+const BACKEND_ORIGIN =
+  (import.meta.env.VITE_API_TARGET as string | undefined) || 'http://localhost:8080';
+
+export function buildOidcLoginUrl(): string {
+  const returnTo = encodeURIComponent(window.location.href);
+  return `${BACKEND_ORIGIN.replace(/\/$/, '')}/react-login?returnTo=${returnTo}`;
+}
+
 interface AuthState {
   user: UserContextDto | null;
   branding: BrandingDto | null;
@@ -10,7 +18,7 @@ interface AuthState {
   loading: boolean;
   error: string | null;
   hasRole: (role: string) => boolean;
-  signInWithToken: (token: string) => Promise<boolean>;
+  redirectToOidcLogin: () => void;
   signOut: () => void;
   refresh: () => Promise<void>;
 }
@@ -23,6 +31,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [modules, setModules] = useState<NavigationModuleDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const redirectToOidcLogin = useCallback(() => {
+    window.location.href = buildOidcLoginUrl();
+  }, []);
 
   const loadSession = useCallback(async (): Promise<boolean> => {
     setLoading(true);
@@ -46,7 +58,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       setUser(null);
       setModules([]);
-      if (err instanceof ApiClientError && err.status !== 401) {
+      if (err instanceof ApiClientError && err.status === 401) {
+        window.location.replace(buildOidcLoginUrl());
+        return false;
+      }
+      if (err instanceof ApiClientError) {
         setError(err.message);
       }
       return false;
@@ -59,23 +75,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void loadSession();
   }, [loadSession]);
 
-  const signInWithToken = useCallback(
-    async (token: string): Promise<boolean> => {
-      setStoredToken(token);
-      const ok = await loadSession();
-      if (!ok) {
-        setStoredToken(null);
-        setError('Kimlik doğrulama başarısız. Lütfen geçerli bir erişim jetonu girin.');
-      }
-      return ok;
-    },
-    [loadSession]
-  );
-
   const signOut = useCallback(() => {
     setStoredToken(null);
     setUser(null);
     setModules([]);
+    window.location.href = `${BACKEND_ORIGIN.replace(/\/$/, '')}/logout`;
   }, []);
 
   const hasRole = useCallback(
@@ -92,7 +96,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loading,
         error,
         hasRole,
-        signInWithToken,
+        redirectToOidcLogin,
         signOut,
         refresh: async () => {
           await loadSession();

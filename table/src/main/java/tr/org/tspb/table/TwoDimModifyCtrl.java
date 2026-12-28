@@ -66,7 +66,6 @@ import tr.org.tspb.service.CalcService;
 import tr.org.tspb.service.CtrlService;
 import tr.org.tspb.util.stereotype.MyController;
 import tr.org.tspb.constants.exceptions.FormConfigException;
-import tr.org.tspb.constants.exceptions.LdapException;
 import tr.org.tspb.constants.exceptions.MongoOrmFailedException;
 import tr.org.tspb.constants.exceptions.MoreThenOneInListException;
 import tr.org.tspb.constants.exceptions.RecursiveLimitExceedException;
@@ -720,7 +719,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
             } else {
                 dialogController.showPopupError(ex.getMessage());
             }
-        } catch (FormConfigException | LdapException | MongoOrmFailedException | MoreThenOneInListException |
+        } catch (FormConfigException | MongoOrmFailedException | MoreThenOneInListException |
                  NullNotExpectedException | RecursiveLimitExceedException | NoSuchMethodException | ParseException |
                  MessagingException | ScriptException | net.sourceforge.jeval.EvaluationException ex) {
             logger.error("error occurred during save: " + ex.getMessage(), ex);
@@ -736,7 +735,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
 
     public String saveObject(MyCommandResult smControlResult)
             throws UserException, NullNotExpectedException, FormConfigException,
-            MessagingException, LdapException, ScriptException, NoSuchMethodException,
+            MessagingException, ScriptException, NoSuchMethodException,
             ELException, MongoOrmFailedException, ParseException, MoreThenOneInListException,
             RecursiveLimitExceedException, net.sourceforge.jeval.EvaluationException {
 
@@ -1389,55 +1388,6 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
     }
 
     public void dateChange(SelectEvent event) {
-    }
-
-    private List<String> newroles = new ArrayList<>();
-
-    public String newLdapUser() {
-        try {
-            ldapService.createUser(crudObject.get("kullanici").toString(), crudObject.get("adi").toString(), null, "to be set", "12345678");
-        } catch (Exception ex) {
-            logger.error(ex.getMessage());
-            dialogController.showPopupError(ex.getMessage());
-        }
-        return null;
-    }
-
-    public String updateLdapPswd() {
-        try {
-            ldapService.updatePswd(crudObject.get("kullanici").toString(), "12345678");
-        } catch (Exception ex) {
-            logger.error(ex.getMessage());
-            dialogController.showPopupError(ex.getMessage());
-        }
-        return null;
-    }
-
-    public String addUserToRole() {
-        try {
-            ldapService.addUserToRole(crudObject.get("kullanici").toString(), newroles);
-        } catch (Exception ex) {
-            logger.error(ex.getMessage());
-            dialogController.showPopupError(ex.getMessage());
-        }
-        return null;
-    }
-
-    public String removeUserToRole() {
-        try {
-            ldapService.removeUserToRole(crudObject.get("kullanici").toString(), newroles);
-        } catch (Exception ex) {
-            logger.error(ex.getMessage());
-        }
-        return null;
-    }
-
-    public List<String> getNewroles() {
-        return newroles;
-    }
-
-    public void setNewroles(List<String> newroles) {
-        this.newroles = newroles;
     }
 
     private MyMap newObject(FmsForm myForm) throws Exception {

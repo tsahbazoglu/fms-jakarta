@@ -37,11 +37,10 @@ public class OpenApiServiceTest {
         assertTrue(errorSchema.get("properties").has("message"));
 
         JsonNode paths = root.get("paths");
-        assertTrue("Expected at least 40 distinct v1 paths", paths.size() >= 40);
+        assertTrue("Expected at least 35 distinct v1 paths", paths.size() >= 35);
         assertTrue(paths.has("/api/v1/health"));
         assertTrue(paths.has("/api/v1/openapi.json"));
         assertTrue(paths.has("/api/v1/forms/{projectKey}/{formKey}/records"));
-        assertTrue(paths.has("/api/v1/admin/users/{uid}"));
 
         JsonNode recordsGet = paths.get("/api/v1/forms/{projectKey}/{formKey}/records").get("get");
         assertNotNull(recordsGet);

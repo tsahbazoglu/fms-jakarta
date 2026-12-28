@@ -177,11 +177,6 @@ public class BaseService extends AbstractSrv {
         private final String eimzaConfigPath;
         private final String eimzaPolicyPath;
         private final String eimzaType;
-        private final String ldapAdmin;
-        private final String ldapPswd;
-        private final String ldapUrl;
-        private final String ldapUsersDn;
-        private final String ldapRolesDn;
         private final String sendEmailDiaabled;
         private final String delegateDbName;
         private final String delegateTableName;
@@ -206,11 +201,6 @@ public class BaseService extends AbstractSrv {
             eimzaConfigPath = document.getProperty("EIMZA_CONFIG_PATH");
             eimzaPolicyPath = document.getProperty("EIMZA_POLICY_PATH");
             eimzaType = document.getProperty("EIMZA_TYPE");
-            ldapAdmin = document.getProperty(ProjectConstants.LDAP_ADMIN);
-            ldapPswd = document.getProperty(ProjectConstants.LDAP_WHATISIT);
-            ldapUrl = document.getProperty("LDAP_URL");
-            ldapUsersDn = document.getProperty(ProjectConstants.LDAP_USERS_DN);
-            ldapRolesDn = document.getProperty(ProjectConstants.LDAP_ROLES_DN);
             sendEmailDiaabled = document.getProperty("SEND_EMAIL_DISABLED");
             delegatedMemberFieldName = document.getProperty(
                     ProjectConstants.DELEGATED_MEMBER_FIELD_NAME);
@@ -289,26 +279,6 @@ public class BaseService extends AbstractSrv {
 
         public String getEimzaType() {
             return eimzaType;
-        }
-
-        public String getLdapAdmin() {
-            return ldapAdmin;
-        }
-
-        public String getLdapPswd() {
-            return ldapPswd;
-        }
-
-        public String getLdapUrl() {
-            return ldapUrl;
-        }
-
-        public String getLdapUsersDn() {
-            return ldapUsersDn;
-        }
-
-        public String getLdapRolesDn() {
-            return ldapRolesDn;
         }
 
         public String getSendEmailDisabled() {

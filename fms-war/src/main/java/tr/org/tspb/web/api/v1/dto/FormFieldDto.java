@@ -1,5 +1,8 @@
 package tr.org.tspb.web.api.v1.dto;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * Field definition metadata inside a {@link FormDefinitionDto}.
  */
@@ -23,6 +26,10 @@ public class FormFieldDto {
     private String ndAxis;
     private String ndType;
     private Object defaultValue;
+    private String lookupDb;
+    private String lookupCollection;
+    private List<String> lookupViewFields;
+    private Map<String, String> staticOptions;
 
     public FormFieldDto() {
     }
@@ -169,5 +176,37 @@ public class FormFieldDto {
 
     public void setDefaultValue(Object defaultValue) {
         this.defaultValue = defaultValue;
+    }
+
+    public String getLookupDb() {
+        return lookupDb;
+    }
+
+    public void setLookupDb(String lookupDb) {
+        this.lookupDb = lookupDb;
+    }
+
+    public String getLookupCollection() {
+        return lookupCollection;
+    }
+
+    public void setLookupCollection(String lookupCollection) {
+        this.lookupCollection = lookupCollection;
+    }
+
+    public List<String> getLookupViewFields() {
+        return lookupViewFields;
+    }
+
+    public void setLookupViewFields(List<String> lookupViewFields) {
+        this.lookupViewFields = lookupViewFields;
+    }
+
+    public Map<String, String> getStaticOptions() {
+        return staticOptions;
+    }
+
+    public void setStaticOptions(Map<String, String> staticOptions) {
+        this.staticOptions = staticOptions;
     }
 }

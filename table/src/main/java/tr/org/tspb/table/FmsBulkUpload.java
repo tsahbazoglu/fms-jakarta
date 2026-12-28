@@ -46,7 +46,6 @@ import tr.org.tspb.datamodel.dao.MyField;
 import tr.org.tspb.datamodel.dao.MyMap;
 import tr.org.tspb.datamodel.dao.MyMerge;
 import tr.org.tspb.constants.exceptions.FormConfigException;
-import tr.org.tspb.constants.exceptions.LdapException;
 import tr.org.tspb.constants.exceptions.MongoOrmFailedException;
 import tr.org.tspb.constants.exceptions.NullNotExpectedException;
 import tr.org.tspb.constants.exceptions.UserException;
@@ -543,7 +542,7 @@ public class FmsBulkUpload extends FmsTable implements Serializable {
     public ObjectId saveObject(FmsForm myForm, LoginController loginMB,
             MyMap crudObject)
             throws UserException, MessagingException, NullNotExpectedException,
-            LdapException, FormConfigException, MongoOrmFailedException {
+            FormConfigException, MongoOrmFailedException {
 
         Object loginFkFieldValue = crudObject.get(formService.getMyForm().
                 getLoginFkField());

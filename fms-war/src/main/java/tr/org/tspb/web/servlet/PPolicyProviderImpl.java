@@ -17,7 +17,6 @@ import tr.org.tspb.common.services.BaseService;
 import tr.org.tspb.common.services.MailService;
 import tr.org.tspb.datamodel.dao.Ppolicy;
 import tr.org.tspb.fgtpswd.cdi.qualifier.BasePolicyProvider;
-import tr.org.tspb.common.services.LdapService;
 import tr.org.tspb.service.RepositoryService;
 import tr.org.tspb.constants.ProjectConstants;
 
@@ -28,9 +27,6 @@ import tr.org.tspb.constants.ProjectConstants;
 @SessionScoped
 @BasePolicyProvider
 public class PPolicyProviderImpl implements PPolicyProvider, Serializable {
-
-    @Inject
-    private LdapService ldapService;
 
     @Inject
     private MailService mailService;
@@ -113,27 +109,7 @@ public class PPolicyProviderImpl implements PPolicyProvider, Serializable {
 
     @Override
     public void updatePswd(String shortTokenEmail, String pswd) throws Exception {
-
-        Map query = new HashMap();
-        query.put(ProjectConstants.EMAIL, shortTokenEmail);
-
-        long count = repositoryService.count(baseService.getLoginDB(),
-                baseService.getLoginTable(), query);
-
-        switch ((int) count) {
-            case 0:
-                throw new RuntimeException("Kullanıcı Adı veya E-posta yalnış.");
-            case 1:
-                Map memberDoc = repositoryService.one(baseService.getLoginDB(),
-                        baseService.getLoginTable(), query);
-                ldapService.updatePswd((String) memberDoc.get(baseService.
-                        getLoginUsernameField()), pswd);
-                break;
-            default:
-                throw new RuntimeException(
-                        "Bu Kullanıcı e-postası ile birden falza kullanıcı tanımlı.");
-        }
-
+        throw new UnsupportedOperationException("Password updates are handled externally by dadhawk-auth.");
     }
 
     @Override

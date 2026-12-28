@@ -1,10 +1,19 @@
 package tr.org.tspb.web.service;
 
+import static tr.org.tspb.constants.ProjectConstants.ARCHITECT_ROLE;
+import static tr.org.tspb.constants.ProjectConstants.CONFIG_DB;
+import static tr.org.tspb.constants.ProjectConstants.DELEGATED_MEMBER_FIELD_NAME;
+import static tr.org.tspb.constants.ProjectConstants.DELEGATE_DB_NAME;
+import static tr.org.tspb.constants.ProjectConstants.DELEGATE_TABLE_NAME;
+import static tr.org.tspb.constants.ProjectConstants.DELEGATING_MEMBER_FIELD_NAME;
 import static tr.org.tspb.constants.ProjectConstants.FORMS;
+import static tr.org.tspb.constants.ProjectConstants.FORM_KEY;
 import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
+import static tr.org.tspb.constants.ProjectConstants.NAME;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -18,6 +27,7 @@ import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tr.org.tspb.datamodel.dao.TagLogin;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 import tr.org.tspb.web.api.ApiException;
@@ -59,12 +69,25 @@ public class FormDataService {
             Collection<String> roles,
             int skip,
             int limit) {
+        return listRecords(projectKey, formKey, roles, null, skip, limit);
+    }
+
+    public PagedRecordsDto listRecords(
+            String projectKey,
+            String formKey,
+            Collection<String> roles,
+            String memberLookupKey,
+            int skip,
+            int limit) {
         FormDefinitionDto form = resolveAuthorizedForm(projectKey, formKey, roles);
 
         int safeSkip = Math.max(0, skip);
         int safeLimit = limit <= 0 ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
 
         Document filter = new Document();
+        if (!applyMemberScope(filter, form, roles, memberLookupKey)) {
+            return new PagedRecordsDto(form.getProjectKey(), form.getFormKey(), safeSkip, safeLimit, 0L, Collections.emptyList());
+        }
         try {
             long total = mongoDbUtil.count(form.getDb(), form.getTable(), filter);
             List<Document> docs = mongoDbUtil.findSkipLimit(form.getDb(), form.getTable(), filter, safeSkip, safeLimit);
@@ -74,6 +97,7 @@ public class FormDataService {
                 for (Document doc : docs) {
                     items.add(sanitizeDocument(doc));
                 }
+                enrichForeignKeyLabels(form, docs, items);
             }
             return new PagedRecordsDto(form.getProjectKey(), form.getFormKey(), safeSkip, safeLimit, total, items);
         } catch (ApiException ex) {
@@ -93,18 +117,29 @@ public class FormDataService {
             String formKey,
             String recordId,
             Collection<String> roles) {
+        return getRecordById(projectKey, formKey, recordId, roles, null);
+    }
+
+    public Map<String, Object> getRecordById(
+            String projectKey,
+            String formKey,
+            String recordId,
+            Collection<String> roles,
+            String memberLookupKey) {
         if (recordId == null || !ObjectId.isValid(recordId.trim())) {
             throw ApiException.badRequest("invalid_record_id", "Geçersiz kayıt kimliği.");
         }
 
         FormDefinitionDto form = resolveAuthorizedForm(projectKey, formKey, roles);
 
+        Document filter = new Document(MONGO_ID, new ObjectId(recordId.trim()));
+        if (!applyMemberScope(filter, form, roles, memberLookupKey)) {
+            throw ApiException.notFound("record_not_found", "İstenen kayıt bulunamadı.");
+        }
+
         Document doc;
         try {
-            doc = mongoDbUtil.findOne(
-                    form.getDb(),
-                    form.getTable(),
-                    new Document(MONGO_ID, new ObjectId(recordId.trim())));
+            doc = mongoDbUtil.findOne(form.getDb(), form.getTable(), filter);
         } catch (Exception ex) {
             LOGGER.error("Failed to load record [{}] for [{}.{}]", recordId, projectKey, formKey, ex);
             throw ApiException.internalError(
@@ -116,7 +151,9 @@ public class FormDataService {
         if (doc == null) {
             throw ApiException.notFound("record_not_found", "İstenen kayıt bulunamadı.");
         }
-        return sanitizeDocument(doc);
+        Map<String, Object> sanitized = sanitizeDocument(doc);
+        enrichForeignKeyLabels(form, Collections.singletonList(doc), Collections.singletonList(sanitized));
+        return sanitized;
     }
 
     public Map<String, Object> createRecord(
@@ -124,6 +161,16 @@ public class FormDataService {
             String formKey,
             Map<String, Object> payload,
             String username,
+            Collection<String> roles) {
+        return createRecord(projectKey, formKey, payload, username, null, roles);
+    }
+
+    public Map<String, Object> createRecord(
+            String projectKey,
+            String formKey,
+            Map<String, Object> payload,
+            String username,
+            String memberLookupKey,
             Collection<String> roles) {
         if (payload == null || payload.isEmpty()) {
             throw ApiException.badRequest("empty_payload", "Kayıt verisi boş olamaz.");
@@ -139,6 +186,13 @@ public class FormDataService {
             if (!MONGO_ID.equals(entry.getKey())) {
                 doc.append(entry.getKey(), entry.getValue());
             }
+        }
+        if (requiresMemberScope(form, roles)) {
+            ObjectId memberId = resolveMemberObjectId(memberLookupKey);
+            if (memberId == null) {
+                throw ApiException.forbidden("Bu işlem için kurum kaydınız bulunamadı.");
+            }
+            doc.put(form.getLoginFkField(), memberId);
         }
         doc.append(MONGO_ID, newId);
         doc.putIfAbsent(FORMS, form.getFormKey());
@@ -167,6 +221,17 @@ public class FormDataService {
             Map<String, Object> payload,
             String username,
             Collection<String> roles) {
+        return updateRecord(projectKey, formKey, recordId, payload, username, null, roles);
+    }
+
+    public Map<String, Object> updateRecord(
+            String projectKey,
+            String formKey,
+            String recordId,
+            Map<String, Object> payload,
+            String username,
+            String memberLookupKey,
+            Collection<String> roles) {
         if (recordId == null || !ObjectId.isValid(recordId.trim())) {
             throw ApiException.badRequest("invalid_record_id", "Geçersiz kayıt kimliği.");
         }
@@ -177,6 +242,9 @@ public class FormDataService {
         FormDefinitionDto form = resolveAuthorizedForm(projectKey, formKey, roles);
         ObjectId oid = new ObjectId(recordId.trim());
         Document filter = new Document(MONGO_ID, oid);
+        if (!applyMemberScope(filter, form, roles, memberLookupKey)) {
+            throw ApiException.notFound("record_not_found", "Güncellenecek kayıt bulunamadı.");
+        }
 
         Document existing;
         try {
@@ -229,6 +297,15 @@ public class FormDataService {
             String formKey,
             String recordId,
             Collection<String> roles) {
+        deleteRecord(projectKey, formKey, recordId, roles, null);
+    }
+
+    public void deleteRecord(
+            String projectKey,
+            String formKey,
+            String recordId,
+            Collection<String> roles,
+            String memberLookupKey) {
         if (recordId == null || !ObjectId.isValid(recordId.trim())) {
             throw ApiException.badRequest("invalid_record_id", "Geçersiz kayıt kimliği.");
         }
@@ -236,6 +313,9 @@ public class FormDataService {
         FormDefinitionDto form = resolveAuthorizedForm(projectKey, formKey, roles);
         ObjectId oid = new ObjectId(recordId.trim());
         Document filter = new Document(MONGO_ID, oid);
+        if (!applyMemberScope(filter, form, roles, memberLookupKey)) {
+            throw ApiException.notFound("record_not_found", "Silinecek kayıt bulunamadı.");
+        }
 
         try {
             Document existing = mongoDbUtil.findOne(form.getDb(), form.getTable(), filter);
@@ -283,6 +363,126 @@ public class FormDataService {
         return keys;
     }
 
+    private boolean requiresMemberScope(FormDefinitionDto form, Collection<String> roles) {
+        if (form.getLoginFkField() == null || form.getLoginFkField().isBlank()) {
+            return false;
+        }
+        return !isAdminOrViewer(form, roles);
+    }
+
+    private boolean isAdminOrViewer(FormDefinitionDto form, Collection<String> roles) {
+        if (roles == null || roles.isEmpty()) {
+            return false;
+        }
+        if (roles.contains(ARCHITECT_ROLE)) {
+            return true;
+        }
+        String adminAndViewer = form.getAdminAndViewerRole();
+        if (adminAndViewer != null && !adminAndViewer.isBlank()) {
+            for (String candidate : adminAndViewer.split(",")) {
+                String trimmed = candidate.trim();
+                if (!trimmed.isEmpty() && roles.contains(trimmed)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Applies row-level member scoping for non-admin/non-viewer users.
+     *
+     * @return {@code false} if the caller has no eligible member IDs (so no records may be returned)
+     */
+    private boolean applyMemberScope(
+            Document filter,
+            FormDefinitionDto form,
+            Collection<String> roles,
+            String memberLookupKey) {
+        if (!requiresMemberScope(form, roles)) {
+            return true;
+        }
+        if (memberLookupKey == null || memberLookupKey.isBlank()) {
+            return false;
+        }
+        List<ObjectId> eligibleIds = resolveEligibleMemberIds(memberLookupKey);
+        if (eligibleIds.isEmpty()) {
+            return false;
+        }
+        filter.append(form.getLoginFkField(), new Document("$in", eligibleIds));
+        return true;
+    }
+
+    private List<ObjectId> resolveEligibleMemberIds(String memberLookupKey) {
+        ObjectId ownId = resolveMemberObjectId(memberLookupKey);
+        if (ownId == null) {
+            return Collections.emptyList();
+        }
+        List<ObjectId> ids = new ArrayList<>();
+        ids.add(ownId);
+
+        try {
+            Document props = mongoDbUtil.findOne(CONFIG_DB, "properties", new Document(FORM_KEY, "product"));
+            if (props != null) {
+                String delegateDb = props.getString(DELEGATE_DB_NAME);
+                if (delegateDb == null || delegateDb.isBlank()) {
+                    delegateDb = "uysdb";
+                }
+                String delegateTable = props.getString(DELEGATE_TABLE_NAME);
+                if (delegateTable == null || delegateTable.isBlank()) {
+                    delegateTable = "member_eimza_info";
+                }
+                String delegatedField = props.getString(DELEGATED_MEMBER_FIELD_NAME);
+                String delegatingField = props.getString(DELEGATING_MEMBER_FIELD_NAME);
+                if (delegatedField != null && delegatingField != null) {
+                    List<Document> delegations = mongoDbUtil.find(
+                            delegateDb,
+                            delegateTable,
+                            new Document("status", "000").append(delegatedField, ownId));
+                    if (delegations != null) {
+                        for (Document d : delegations) {
+                            ObjectId delegatingId = d.getObjectId(delegatingField);
+                            if (delegatingId != null && !ids.contains(delegatingId)) {
+                                ids.add(delegatingId);
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            LOGGER.warn("Could not resolve delegations for member [{}]: {}", memberLookupKey, ex.getMessage());
+        }
+        return ids;
+    }
+
+    private ObjectId resolveMemberObjectId(String memberLookupKey) {
+        if (mongoDbUtil == null || memberLookupKey == null || memberLookupKey.isBlank()) {
+            return null;
+        }
+        try {
+            Document memberDoc = mongoDbUtil.findUserOne(memberLookupKey.trim());
+            if (memberDoc != null && memberDoc.getObjectId(MONGO_ID) != null) {
+                return memberDoc.getObjectId(MONGO_ID);
+            }
+            Document props = mongoDbUtil.findOne(CONFIG_DB, "properties", new Document(FORM_KEY, "product"));
+            if (props != null && props.get("LOGIN") instanceof Document loginDoc) {
+                TagLogin tagLogin = new TagLogin(loginDoc);
+                if (tagLogin.getDb() != null && tagLogin.getTable() != null && tagLogin.getUsernanmeField() != null) {
+                    Document fallback = mongoDbUtil.findOne(
+                            tagLogin.getDb(),
+                            tagLogin.getTable(),
+                            new Document(tagLogin.getUsernanmeField(), memberLookupKey.trim()));
+                    if (fallback != null) {
+                        return fallback.getObjectId(MONGO_ID);
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            LOGGER.warn("Could not resolve member ObjectId for [{}]: {}", memberLookupKey, ex.getMessage());
+        }
+        return null;
+    }
+
     private FormDefinitionDto resolveAuthorizedForm(String projectKey, String formKey, Collection<String> roles) {
         FormDefinitionDto form = formMetadataService.getFormDefinition(projectKey, formKey, roles);
         if (form.getDb() == null || form.getDb().isBlank()
@@ -290,6 +490,188 @@ public class FormDataService {
             throw ApiException.badRequest("form_storage_unconfigured", "Form veri kaynağı tanımlı değil.");
         }
         return form;
+    }
+
+    /**
+     * Universal, component-type-aware display enrichment at the service layer:
+     * <ul>
+     *   <li>DB-backed lookup fields ({@code items.type = "ref"} / {@code lookupCollection}): batch-resolves
+     *       {@link ObjectId} references in one {@code $in} query per field into {@code <fieldKey>_label}.</li>
+     *   <li>Static option fields ({@code items.type = "list"} / {@code staticOptions}): maps stored codes
+     *       to their translated display labels.</li>
+     *   <li>{@code inputDate} / {@code calendar} fields: formats {@link Date} values using {@code datePattern}.</li>
+     *   <li>{@code selectBooleanCheckbox} fields: formats booleans as {@code Evet} / {@code Hayır}.</li>
+     * </ul>
+     */
+    private void enrichForeignKeyLabels(
+            FormDefinitionDto form,
+            List<Document> rawDocs,
+            List<Map<String, Object>> sanitizedItems) {
+        if (form.getFields() == null || rawDocs.isEmpty()) {
+            return;
+        }
+        for (FormFieldDto field : form.getFields()) {
+            String fieldKey = field.getKey();
+            if (fieldKey == null || fieldKey.isBlank()) {
+                continue;
+            }
+            String compType = field.getComponentType() != null ? field.getComponentType().toLowerCase() : "";
+
+            // 1. Static code -> label lookup (items.type == "list")
+            Map<String, String> staticOptions = field.getStaticOptions();
+            if (staticOptions != null && !staticOptions.isEmpty()) {
+                for (int i = 0; i < rawDocs.size() && i < sanitizedItems.size(); i++) {
+                    Object val = rawDocs.get(i).get(fieldKey);
+                    if (val instanceof List<?> list) {
+                        List<String> labels = new ArrayList<>();
+                        for (Object item : list) {
+                            if (item != null) {
+                                labels.add(staticOptions.getOrDefault(item.toString(), item.toString()));
+                            }
+                        }
+                        if (!labels.isEmpty()) {
+                            sanitizedItems.get(i).put(fieldKey + "_label", String.join(", ", labels));
+                        }
+                    } else if (val != null) {
+                        String mapped = staticOptions.get(val.toString());
+                        if (mapped != null) {
+                            sanitizedItems.get(i).put(fieldKey + "_label", mapped);
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // 2. Boolean checkbox formatting
+            if (compType.contains("boolean") || compType.contains("checkbox")) {
+                for (int i = 0; i < rawDocs.size() && i < sanitizedItems.size(); i++) {
+                    Object val = rawDocs.get(i).get(fieldKey);
+                    if (val instanceof Boolean b) {
+                        sanitizedItems.get(i).put(fieldKey + "_label", b ? "Evet" : "Hayır");
+                    }
+                }
+                continue;
+            }
+
+            // 3. Date / Calendar formatting
+            if (compType.contains("date") || compType.contains("calendar")) {
+                String pattern = (field.getDatePattern() != null && !field.getDatePattern().isBlank())
+                        ? field.getDatePattern()
+                        : "dd.MM.yyyy";
+                SimpleDateFormat sdf;
+                try {
+                    sdf = new SimpleDateFormat(pattern);
+                } catch (IllegalArgumentException ex) {
+                    sdf = new SimpleDateFormat("dd.MM.yyyy");
+                }
+                for (int i = 0; i < rawDocs.size() && i < sanitizedItems.size(); i++) {
+                    Object val = rawDocs.get(i).get(fieldKey);
+                    if (val instanceof Date d) {
+                        sanitizedItems.get(i).put(fieldKey + "_label", sdf.format(d));
+                    }
+                }
+                continue;
+            }
+
+            // 4. DB-backed FK lookup (items.type == "ref" or legacy items.{db, itemTable|collection|table})
+            String lookupCollection = field.getLookupCollection();
+            if (mongoDbUtil == null || lookupCollection == null || lookupCollection.isBlank()) {
+                continue;
+            }
+            String lookupDb = (field.getLookupDb() != null && !field.getLookupDb().isBlank())
+                    ? field.getLookupDb()
+                    : form.getDb();
+            if (lookupDb == null || lookupDb.isBlank()) {
+                continue;
+            }
+
+            Set<ObjectId> distinctIds = new HashSet<>();
+            for (Document doc : rawDocs) {
+                Object val = doc.get(fieldKey);
+                if (val instanceof ObjectId oid) {
+                    distinctIds.add(oid);
+                } else if (val instanceof List<?> list) {
+                    for (Object item : list) {
+                        if (item instanceof ObjectId oid) {
+                            distinctIds.add(oid);
+                        }
+                    }
+                }
+            }
+            if (distinctIds.isEmpty()) {
+                continue;
+            }
+
+            Map<String, String> idToLabel = new LinkedHashMap<>();
+            try {
+                List<Document> refDocs = mongoDbUtil.find(
+                        lookupDb,
+                        lookupCollection,
+                        new Document(MONGO_ID, new Document("$in", new ArrayList<>(distinctIds))));
+                if (refDocs != null) {
+                    for (Document refDoc : refDocs) {
+                        ObjectId oid = refDoc.getObjectId(MONGO_ID);
+                        if (oid != null) {
+                            String label = formatLookupLabel(refDoc, field.getLookupViewFields());
+                            if (label != null && !label.isBlank()) {
+                                idToLabel.put(oid.toHexString(), label);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                LOGGER.warn("Could not resolve FK labels for field [{}] from {}.{}: {}",
+                        fieldKey, lookupDb, lookupCollection, ex.getMessage());
+                continue;
+            }
+
+            if (idToLabel.isEmpty()) {
+                continue;
+            }
+
+            for (int i = 0; i < rawDocs.size() && i < sanitizedItems.size(); i++) {
+                Object val = rawDocs.get(i).get(fieldKey);
+                if (val instanceof ObjectId oid) {
+                    String label = idToLabel.get(oid.toHexString());
+                    if (label != null) {
+                        sanitizedItems.get(i).put(fieldKey + "_label", label);
+                    }
+                } else if (val instanceof List<?> list) {
+                    List<String> labels = new ArrayList<>();
+                    for (Object item : list) {
+                        if (item instanceof ObjectId oid) {
+                            String label = idToLabel.get(oid.toHexString());
+                            labels.add(label != null ? label : oid.toHexString());
+                        }
+                    }
+                    if (!labels.isEmpty()) {
+                        sanitizedItems.get(i).put(fieldKey + "_label", String.join(", ", labels));
+                    }
+                }
+            }
+        }
+    }
+
+    private String formatLookupLabel(Document refDoc, List<String> viewFields) {
+        if (viewFields != null && !viewFields.isEmpty()) {
+            List<String> parts = new ArrayList<>();
+            for (String vf : viewFields) {
+                Object v = refDoc.get(vf);
+                if (v != null && !v.toString().isBlank()) {
+                    parts.add(v.toString().trim());
+                }
+            }
+            if (!parts.isEmpty()) {
+                return String.join(" - ", parts);
+            }
+        }
+        for (String fallback : new String[]{NAME, "title", "label", "code"}) {
+            Object v = refDoc.get(fallback);
+            if (v != null && !v.toString().isBlank()) {
+                return v.toString().trim();
+            }
+        }
+        return null;
     }
 
     /**

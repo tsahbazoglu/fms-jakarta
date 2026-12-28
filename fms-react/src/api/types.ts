@@ -18,6 +18,10 @@ export interface UserContextDto {
   email?: string | null;
   companyId?: string | null;
   tenant?: string | null;
+  memberId?: string | null;
+  memberName?: string | null;
+  memberType?: string | null;
+  displayName?: string | null;
   roles: string[];
 }
 
@@ -32,29 +36,40 @@ export interface BrandingDto {
 }
 
 export interface NavigationFormItem {
-  key: string;
-  name?: string;
-  title?: string;
-  dimension?: string;
+  formKey: string;
   projectKey?: string;
+  value?: string;
+  label?: string;
+  rawLabel?: string;
+  formCode?: string;
+  dimension?: number | null;
+  formType?: string | null;
 }
 
 export interface NavigationModuleDto {
-  key: string;
+  moduleKey: string;
+  projectKey?: string;
   name?: string;
-  title?: string;
+  rawName?: string;
+  menuOrder?: number;
   forms?: NavigationFormItem[];
 }
 
 export interface FormFieldDto {
   key: string;
   name?: string;
+  rawName?: string;
   shortName?: string;
   componentType?: string;
   required?: boolean;
+  readonly?: boolean;
   readOnly?: boolean;
   rendered?: boolean;
   order?: number;
+  lookupDb?: string | null;
+  lookupCollection?: string | null;
+  lookupViewFields?: string[] | null;
+  staticOptions?: Record<string, string> | null;
 }
 
 export interface FormDefinitionDto {
@@ -62,7 +77,8 @@ export interface FormDefinitionDto {
   formKey?: string;
   name?: string;
   title?: string;
-  dimension?: string;
+  dimension?: number | null;
+  formType?: string | null;
   db?: string;
   table?: string;
   versionCollection?: string;
@@ -106,22 +122,6 @@ export interface AttachmentItemDto {
   length?: number;
   uploadDate?: string;
   contentType?: string;
-}
-
-export interface LdapUserDto {
-  uid: string;
-  email?: string | null;
-  roles: string[];
-  passwordGenerated?: boolean;
-}
-
-export interface LdapUserCreatePayload {
-  uid: string;
-  firstName?: string;
-  lastName?: string;
-  email: string;
-  password?: string;
-  roles?: string[];
 }
 
 export interface PivotMatrixResponse {

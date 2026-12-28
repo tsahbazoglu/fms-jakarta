@@ -66,7 +66,7 @@ public class FmsApiLiveIntegrationTest {
 
     @Test
     public void protectedEndpoints_rejectUnauthenticatedWith401AndNoStackTrace() throws Exception {
-        for (String path : new String[]{"/api/v1/me", "/api/v1/catalog", "/api/v1/admin/users/roles"}) {
+        for (String path : new String[]{"/api/v1/me", "/api/v1/catalog", "/api/v1/preferences"}) {
             HttpResponse<String> resp = get(path, null);
             assertEquals("Expected 401 for " + path, 401, resp.statusCode());
             assertFalse("Response must not leak stack trace on " + path,
@@ -88,7 +88,7 @@ public class FmsApiLiveIntegrationTest {
         assertEquals(200, catalogResp.statusCode());
         JsonNode catalog = MAPPER.readTree(catalogResp.body());
         assertEquals("/api", catalog.get("applicationPath").asText());
-        assertTrue(catalog.get("count").asInt() >= 74);
+        assertTrue(catalog.get("count").asInt() >= 67);
 
         for (String path : new String[]{
                 "/api/v1/branding",
@@ -111,20 +111,6 @@ public class FmsApiLiveIntegrationTest {
         assertTrue(err.has("error"));
         assertTrue(err.has("message"));
         assertFalse(badSchema.body().contains("Exception"));
-    }
-
-    @Test
-    public void adminEndpoints_enforceRoleGuard() throws Exception {
-        if (nonAdminToken != null) {
-            HttpResponse<String> denied = get("/api/v1/admin/users/roles", nonAdminToken);
-            assertEquals(403, denied.statusCode());
-        }
-        if (adminToken != null) {
-            HttpResponse<String> ok = get("/api/v1/admin/users/roles", adminToken);
-            assertEquals(200, ok.statusCode());
-            JsonNode json = MAPPER.readTree(ok.body());
-            assertTrue(json.has("roles"));
-        }
     }
 
     private static HttpResponse<String> get(String path, String token) throws Exception {

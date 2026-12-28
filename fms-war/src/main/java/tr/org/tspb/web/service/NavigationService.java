@@ -9,8 +9,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.bson.Document;
 import org.bson.conversions.Bson;
@@ -109,10 +111,12 @@ public class NavigationService {
      */
     public List<NavigationModuleDto> getNavigationTree(Collection<String> roles) {
         try {
+            Set<String> roleSet = normalizeRoles(roles);
+            List<String> roleList = new ArrayList<>(roleSet);
             List<ModuleItem> items = loadModuleItems(roles);
             List<NavigationModuleDto> result = new ArrayList<>(items.size());
             for (ModuleItem item : items) {
-                result.add(toModuleDto(item));
+                result.add(toModuleDto(item, roleSet, roleList));
             }
             return result;
         } catch (FormConfigException | NullNotExpectedException ex) {
@@ -203,7 +207,47 @@ public class NavigationService {
         return new MyProject(projectDoc, null, null, null, null);
     }
 
-    private NavigationModuleDto toModuleDto(ModuleItem item) {
+    private NavigationModuleDto toModuleDto(ModuleItem item, Set<String> roleSet, List<String> roleList) {
+        Map<String, Integer> dimByFormKey = new HashMap<>();
+        Map<String, String> typeByFormKey = new HashMap<>();
+        try {
+            if (item.getProject() != null && item.getProject().getConfigTable() != null && mongoDbUtil != null) {
+                String configTable = item.getProject().getConfigTable();
+                List<Document> docs = new ArrayList<>();
+                Document legacyQuery = new Document()
+                        .append(UPPER_NODES.concat(DOT).concat(item.getModuleKey()), new Document(DOLAR_EXISTS, true))
+                        .append(ACCESS_CONTROL, new Document(DOLAR_IN, roleList));
+                List<Document> legacyDocs = mongoDbUtil.find(CONFIG_DB, configTable, legacyQuery);
+                if (legacyDocs != null) {
+                    docs.addAll(legacyDocs);
+                }
+                Bson v110Filter = Filters.and(
+                        Filters.or(
+                                Filters.eq(FmsForm.SCHEMA_VERSION, FmsForm.SCHEMA_VERSION_110),
+                                Filters.eq(FmsForm.SCHEMA_VERSION, FmsForm.SCHEMA_VERSION_111)),
+                        Filters.eq(UPPER_NODES, item.getModuleKey()),
+                        Filters.eq(ACCESS_CONTROL, new Document(DOLAR_IN, roleList)));
+                List<Document> v110Docs = mongoDbUtil.find(CONFIG_DB, configTable, v110Filter);
+                if (v110Docs != null) {
+                    docs.addAll(v110Docs);
+                }
+                for (Document d : docs) {
+                    String fk = d.getString(FORM_KEY);
+                    if (fk == null) continue;
+                    Integer resolvedDim = FormMetadataService.resolveDimension(d, roleSet);
+                    if (resolvedDim != null) {
+                        dimByFormKey.put(fk, resolvedDim);
+                    }
+                    Object ft = d.get("formType");
+                    if (ft != null) {
+                        typeByFormKey.put(fk, ft.toString());
+                    }
+                }
+            }
+        } catch (Exception ex) {
+            LOGGER.warn("Could not resolve form dimensions for module [{}]: {}", item.getModuleKey(), ex.getMessage());
+        }
+
         List<NavigationFormDto> forms = new ArrayList<>();
         if (item.getMyLinks() != null) {
             for (FormDef def : item.getMyLinks()) {
@@ -217,7 +261,9 @@ public class NavigationService {
                         value,
                         def.getLabel(),
                         def.getRawLabel(),
-                        def.getFormCode()));
+                        def.getFormCode(),
+                        dimByFormKey.get(formKey),
+                        typeByFormKey.get(formKey)));
             }
         }
         return new NavigationModuleDto(

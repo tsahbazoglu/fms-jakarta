@@ -51,7 +51,8 @@ public class FormDataResource {
             @QueryParam("skip") @DefaultValue("0") int skip,
             @QueryParam("limit") @DefaultValue("50") int limit) {
         requireAuthenticated();
-        return formDataService.listRecords(projectKey, formKey, userContext.getRoles(), skip, limit);
+        return formDataService.listRecords(
+                projectKey, formKey, userContext.getRoles(), resolveMemberLookupKey(), skip, limit);
     }
 
     @GET
@@ -61,7 +62,8 @@ public class FormDataResource {
             @PathParam("formKey") String formKey,
             @PathParam("id") String id) {
         requireAuthenticated();
-        return formDataService.getRecordById(projectKey, formKey, id, userContext.getRoles());
+        return formDataService.getRecordById(
+                projectKey, formKey, id, userContext.getRoles(), resolveMemberLookupKey());
     }
 
     @POST
@@ -72,7 +74,7 @@ public class FormDataResource {
             Map<String, Object> payload) {
         requireAuthenticated();
         Map<String, Object> created = formDataService.createRecord(
-                projectKey, formKey, payload, userContext.getUsername(), userContext.getRoles());
+                projectKey, formKey, payload, userContext.getUsername(), resolveMemberLookupKey(), userContext.getRoles());
         return Response.status(Response.Status.CREATED).entity(created).build();
     }
 
@@ -86,7 +88,7 @@ public class FormDataResource {
             Map<String, Object> payload) {
         requireAuthenticated();
         return formDataService.updateRecord(
-                projectKey, formKey, id, payload, userContext.getUsername(), userContext.getRoles());
+                projectKey, formKey, id, payload, userContext.getUsername(), resolveMemberLookupKey(), userContext.getRoles());
     }
 
     @DELETE
@@ -96,11 +98,21 @@ public class FormDataResource {
             @PathParam("formKey") String formKey,
             @PathParam("id") String id) {
         requireAuthenticated();
-        formDataService.deleteRecord(projectKey, formKey, id, userContext.getRoles());
+        formDataService.deleteRecord(projectKey, formKey, id, userContext.getRoles(), resolveMemberLookupKey());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", "OK");
         body.put("deletedId", id);
         return body;
+    }
+
+    private String resolveMemberLookupKey() {
+        if (userContext.getTenant() != null && !userContext.getTenant().isBlank()) {
+            return userContext.getTenant().trim();
+        }
+        if (userContext.getCompanyId() != null && !userContext.getCompanyId().isBlank()) {
+            return userContext.getCompanyId().trim();
+        }
+        return userContext.getUsername();
     }
 
     private void requireAuthenticated() {

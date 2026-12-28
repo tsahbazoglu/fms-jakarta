@@ -18,10 +18,6 @@ public enum EnumPage {
             null,
             "Personeller",//
             "İşlemler | Personeller"),
-    UPDATE_PASSWORD("/WEB-INF/view/updatepassword.xhtml",
-            null,
-            "Şifre Güncelle",//
-            "İşlemler | Şifre Güncelle"),
     FUNCTIONAL_TEST("/WEB-INF/view/functionaltest.xhtml",
             "/WEB-INF/view/functionaltests.xhtml",
             "Fonksiyonel Testler",//

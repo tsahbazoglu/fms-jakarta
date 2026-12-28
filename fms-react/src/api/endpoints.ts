@@ -11,8 +11,6 @@ import type {
   ExportFileDto,
   FormDefinitionDto,
   HealthResponse,
-  LdapUserCreatePayload,
-  LdapUserDto,
   MasakRiskDetailResponse,
   MasakRisksResponse,
   NavigationModuleDto,
@@ -56,7 +54,7 @@ export const fmsApi = {
     size = 20
   ) =>
     apiRequest<PagedRecordsDto>(
-      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records?page=${page}&size=${size}`
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records?skip=${page * size}&limit=${size}`
     ),
 
   createFormRecord: (
@@ -93,6 +91,22 @@ export const fmsApi = {
         method: 'DELETE',
       }
     ),
+
+  getFieldOptions: (
+    projectKey: string,
+    formKey: string,
+    fieldKey: string,
+    search = '',
+    limit = 100
+  ) => {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (search.trim()) params.set('q', search.trim());
+    return apiRequest<
+      { options?: Array<{ value: string; label: string }> } | Array<{ value: string; label: string }>
+    >(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/fields/${encodeURIComponent(fieldKey)}/options?${params.toString()}`
+    );
+  },
 
   getApiCatalog: () => apiRequest<ApiCatalogResponse>('/api/v1/catalog'),
 
@@ -146,42 +160,6 @@ export const fmsApi = {
       {
         method: 'POST',
         body: JSON.stringify(payload),
-      }
-    ),
-
-  // Admin LDAP Users
-  listAdminRoles: () => apiRequest<{ roles: string[]; count: number }>('/api/v1/admin/users/roles'),
-
-  getAdminUser: (uid: string) =>
-    apiRequest<LdapUserDto>(`/api/v1/admin/users/${encodeURIComponent(uid)}`),
-
-  createAdminUser: (payload: LdapUserCreatePayload) =>
-    apiRequest<LdapUserDto>('/api/v1/admin/users', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-
-  addAdminUserRoles: (uid: string, roles: string[]) =>
-    apiRequest<{ uid: string; roles: string[] }>(
-      `/api/v1/admin/users/${encodeURIComponent(uid)}/roles`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ roles }),
-      }
-    ),
-
-  removeAdminUserRole: (uid: string, role: string) =>
-    apiRequest<{ uid: string; roles: string[] }>(
-      `/api/v1/admin/users/${encodeURIComponent(uid)}/roles/${encodeURIComponent(role)}`,
-      { method: 'DELETE' }
-    ),
-
-  resetAdminUserPassword: (uid: string, newPassword?: string) =>
-    apiRequest<{ uid: string; status: string; passwordGenerated: boolean }>(
-      `/api/v1/admin/users/${encodeURIComponent(uid)}/reset-password`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ newPassword: newPassword || null }),
       }
     ),
 
