@@ -35,6 +35,7 @@ import tr.org.tspb.web.service.FormSchemaValidationService;
 import tr.org.tspb.web.service.FreeDesignService;
 import tr.org.tspb.web.service.I18nService;
 import tr.org.tspb.web.service.NavigationService;
+import tr.org.tspb.web.service.OpenApiService;
 import tr.org.tspb.web.service.PasswordService;
 import tr.org.tspb.web.service.SurveyService;
 import tr.org.tspb.web.service.TuikImportService;
@@ -56,6 +57,7 @@ public class ApiArchitectureContractTest {
             FreeDesignService.class,
             I18nService.class,
             NavigationService.class,
+            OpenApiService.class,
             PasswordService.class,
             SurveyService.class,
             TuikImportService.class,
@@ -95,6 +97,7 @@ public class ApiArchitectureContractTest {
                 "/api/v1/health",
                 "/api/v1/me",
                 "/api/v1/catalog",
+                "/api/v1/openapi.json",
                 "/api/v1/branding",
                 "/api/v1/countries",
                 "/api/v1/i18n/labels",
