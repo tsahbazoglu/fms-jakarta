@@ -12,8 +12,12 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.bson.Document;
+import org.bson.types.ObjectId;
 import org.junit.Test;
 import tr.org.tspb.datamodel.dao.FmsForm;
+import tr.org.tspb.datamodel.dao.MyMap;
+import tr.org.tspb.datamodel.pojo.DatabaseUser;
 import tr.org.tspb.service.TableQueryService;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
@@ -73,5 +77,26 @@ public class TableQueryServiceTest {
         TableQueryService service = new TableQueryService(null);
         TableQueryService.LevelTwoAccessResult res = service.evaluateLevelTwoAccess(null);
         assertFalse(res.blocked());
+    }
+
+    @Test
+    public void initializeNewRecord_stampsLoginFkForNonAdmin() {
+        ObjectId memberId = new ObjectId();
+        DatabaseUser user = new DatabaseUser(new Document("_id", memberId).append("name", "Test Corp"), "uid");
+        FmsForm form = (FmsForm) Proxy.newProxyInstance(
+                FmsForm.class.getClassLoader(),
+                new Class<?>[]{FmsForm.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getLoginFkField" -> "member";
+                    case "getFieldsAsList" -> Collections.emptyList();
+                    case "getAutosetFields" -> Collections.emptyList();
+                    default -> null;
+                });
+
+        MyMap map = new MyMap();
+        TableQueryService service = new TableQueryService(null);
+        service.initializeNewRecord(map, form, Collections.emptyMap(), user, false);
+
+        assertEquals(memberId, map.get("member"));
     }
 }

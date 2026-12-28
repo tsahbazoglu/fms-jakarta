@@ -4,6 +4,7 @@ import static tr.org.tspb.constants.ProjectConstants.CALCULATE;
 import static tr.org.tspb.constants.ProjectConstants.COLLECTION;
 import static tr.org.tspb.constants.ProjectConstants.FORM_DB;
 import static tr.org.tspb.constants.ProjectConstants.HAYIR;
+import static tr.org.tspb.constants.ProjectConstants.INODE;
 import static tr.org.tspb.constants.ProjectConstants.MESSAGE;
 import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
 import static tr.org.tspb.constants.ProjectConstants.PERIOD;
@@ -14,6 +15,12 @@ import static tr.org.tspb.constants.ProjectConstants.STYLE;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.client.Client;
+import jakarta.ws.rs.client.ClientBuilder;
+import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.core.GenericType;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -21,13 +28,20 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Predicate;
 import org.bson.Document;
 import org.bson.conversions.Bson;
+import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tr.org.tspb.constants.exceptions.NullNotExpectedException;
+import tr.org.tspb.datamodel.dao.AdditionalRow;
 import tr.org.tspb.datamodel.dao.FmsForm;
 import tr.org.tspb.datamodel.dao.MyField;
 import tr.org.tspb.datamodel.dao.MyFieldReportComparator;
+import tr.org.tspb.datamodel.dao.MyMap;
+import tr.org.tspb.datamodel.pojo.DatabaseUser;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
@@ -40,6 +54,8 @@ import tr.org.tspb.util.tools.MongoDbUtilIntr;
  */
 @ApplicationScoped
 public class TableQueryService implements Serializable {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(TableQueryService.class);
 
     @Inject
     @KeepOpenQualifier
@@ -127,6 +143,21 @@ public class TableQueryService implements Serializable {
             int startRow,
             int maxResults,
             Map sortMap) throws NullNotExpectedException {
+        return findLazyData(myForm, filter, startRow, maxResults, sortMap, false);
+    }
+
+    /**
+     * Loads a lazy-paginated slice of 2D table records, optionally appending external-API
+     * {@code additionalRows} summaries and calculated {@code OY} ownership summary rows.
+     */
+    @SuppressWarnings("unchecked")
+    public List<Map> findLazyData(
+            FmsForm myForm,
+            Map filter,
+            int startRow,
+            int maxResults,
+            Map sortMap,
+            boolean includeAdditionalRows) throws NullNotExpectedException {
         if (myForm == null || myForm.getKey() == null) {
             return Collections.emptyList();
         }
@@ -150,11 +181,144 @@ public class TableQueryService implements Serializable {
             return Collections.emptyList();
         }
 
+        if (includeAdditionalRows) {
+            appendAdditionalRows(myForm, filter, list);
+        }
+
         if ("OY".equals(myForm.getForm())) {
             appendOwnershipSummaryRow(myForm, list);
         }
 
         return list;
+    }
+
+    /**
+     * Initializes a fresh record map for a 2D form with generated UUIDs, autoset filter values,
+     * and non-admin member {@code loginFkField} stamping.
+     */
+    @SuppressWarnings("unchecked")
+    public MyMap initializeNewRecord(
+            MyMap crudObject,
+            FmsForm myForm,
+            Map filter,
+            DatabaseUser loginRecord,
+            boolean isAdmin) {
+        crudObject.clear();
+
+        if (myForm.getFieldsAsList() != null) {
+            for (MyField myField : myForm.getFieldsAsList()) {
+                if (myField.getGenererate() != null) {
+                    crudObject.put(myField.getKey(), UUID.randomUUID().toString());
+                }
+            }
+        }
+
+        if (myForm.getAutosetFields() != null && filter != null) {
+            for (MyField myField : myForm.getAutosetFields()) {
+                crudObject.put(myField.getKey(), filter.get(myField.getKey()));
+            }
+        }
+
+        if (!isAdmin && loginRecord != null && myForm.getLoginFkField() != null) {
+            crudObject.put(myForm.getLoginFkField(), loginRecord.getObjectId());
+        }
+
+        crudObject.put(INODE, myForm);
+        return crudObject;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void appendAdditionalRows(FmsForm myForm, Map rawFilter, List<Map> list) {
+        List<AdditionalRow> additionalRows = myForm.getAdditionalRows();
+        if (additionalRows == null || additionalRows.isEmpty()) {
+            return;
+        }
+        Document filter = rawFilter != null ? new Document(rawFilter) : new Document();
+
+        for (AdditionalRow additionalRow : additionalRows) {
+            if (!"external_api".equals(additionalRow.getType())) {
+                continue;
+            }
+            try {
+                List<String> memberIds = unpackFilterIds(filter.get("member"));
+                List<String> periodIds = unpackFilterIds(filter.get("period"));
+                if (memberIds.isEmpty() || periodIds.isEmpty()) {
+                    LOGGER.warn("Skipping additionalRows REST call: 'member' or 'period' filter is empty.");
+                    continue;
+                }
+
+                Map<String, Object> requestPayload = new HashMap<>();
+                requestPayload.put("members", memberIds);
+                requestPayload.put("periods", periodIds);
+                requestPayload.put("table", myForm.getTable());
+
+                String targetUrl = "http://localhost:8080" + additionalRow.getUri();
+                List<Document> restSummaryRows = new ArrayList<>();
+
+                try (Client client = ClientBuilder.newClient()) {
+                    Response response = client.target(targetUrl)
+                            .request(MediaType.APPLICATION_JSON)
+                            .header("X-API-KEY", myForm.getMyProject().getApiToken())
+                            .header("X-API-PROJECT", myForm.getMyProject().getKey())
+                            .post(Entity.entity(requestPayload, MediaType.APPLICATION_JSON));
+
+                    if (response.getStatus() == Response.Status.OK.getStatusCode()) {
+                        List<Map<String, Object>> responseList = response.readEntity(
+                                new GenericType<List<Map<String, Object>>>() {});
+                        if (responseList != null) {
+                            for (Map<String, Object> map : responseList) {
+                                restSummaryRows.add(new Document(map));
+                            }
+                        }
+                    } else {
+                        LOGGER.warn("Calculation microservice returned HTTP {} for {}",
+                                response.getStatus(), targetUrl);
+                    }
+                    response.close();
+                } catch (Exception ex) {
+                    LOGGER.error("REST error invoking additionalRows endpoint {}: {}", targetUrl, ex.getMessage(), ex);
+                }
+
+                for (Document addDoc : restSummaryRows) {
+                    addDoc.put(MONGO_ID, UUID.randomUUID().toString());
+                    convertToObjectIdIfValid(addDoc, "member");
+                    convertToObjectIdIfValid(addDoc, "period");
+                    list.add(mongoDbUtil.wrapIt(myForm, addDoc));
+                }
+            } catch (Exception ex) {
+                LOGGER.error("Failed processing additionalRow for form [{}]: {}", myForm.getKey(), ex.getMessage(), ex);
+            }
+        }
+    }
+
+    private List<String> unpackFilterIds(Object value) {
+        List<String> ids = new ArrayList<>();
+        if (value == null) {
+            return ids;
+        }
+        if (value instanceof Document doc && doc.containsKey("$in")) {
+            List<?> rawList = doc.getList("$in", Object.class);
+            if (rawList != null) {
+                for (Object item : rawList) {
+                    if (item != null) {
+                        ids.add(item instanceof ObjectId oid ? oid.toHexString() : item.toString());
+                    }
+                }
+            }
+        } else {
+            ids.add(value instanceof ObjectId oid ? oid.toHexString() : value.toString());
+        }
+        return ids;
+    }
+
+    private void convertToObjectIdIfValid(Document doc, String key) {
+        Object val = doc.get(key);
+        if (val != null) {
+            String str = val.toString();
+            if (ObjectId.isValid(str)) {
+                doc.put(key, new ObjectId(str));
+            }
+        }
     }
 
     /**

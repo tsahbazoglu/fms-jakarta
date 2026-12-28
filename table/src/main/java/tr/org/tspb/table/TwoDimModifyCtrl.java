@@ -1022,7 +1022,12 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
         try {
             FmsForm chosenMyForm = ogmCreator.getMyFormLarge(null, formService.getMyForm().getMyProject().getConfigTable(), new Document(FORM, "ion_form_1020"), null, loginController.getRoleMap(), loginController.getLoggedUserDetail());
 
-            this.crudObject = newObject(chosenMyForm);
+            this.crudObject = tableQueryService.initializeNewRecord(
+                    ogmCreator.getCrudObject(),
+                    chosenMyForm,
+                    filterService.getTableFilterCurrent(),
+                    loginController.getLoggedUserDetail().getDbo(),
+                    loginController.isUserInRole(chosenMyForm.getMyProject().getAdminRole()));
 
             prepareJsfComponentMap(chosenMyForm);
 
@@ -1083,7 +1088,13 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
     public String newObject() {
         try {
 
-            crudObject = newObject(formService.getMyForm());
+            FmsForm currentForm = formService.getMyForm();
+            crudObject = tableQueryService.initializeNewRecord(
+                    ogmCreator.getCrudObject(),
+                    currentForm,
+                    filterService.getTableFilterCurrent(),
+                    loginController.getLoggedUserDetail().getDbo(),
+                    loginController.isUserInRole(currentForm.getMyProject().getAdminRole()));
 
             for (MyField myField : formService.getMyForm().getFieldsAsList()) {
 
@@ -1390,54 +1401,9 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
     public void dateChange(SelectEvent event) {
     }
 
-    private MyMap newObject(FmsForm myForm) throws Exception {
-
-        MyMap crudObject = ogmCreator.getCrudObject();
-
-        crudObject.clear();
-
-        for (MyField myField : myForm.getFieldsAsList()) {
-            if (myField.getGenererate() != null) {
-                crudObject.put(myField.getKey(), UUID.randomUUID().toString());
-            }
-        }
-
-        for (MyField myField : myForm.getAutosetFields()) {
-            crudObject.put(myField.getKey(), filterService.getTableFilterCurrent().get(myField.getKey()));
-        }
-
-        String userDB = baseService.getLoginDB();
-        String userTable = baseService.getLoginTable();
-        String userLdapUID = baseService.getLoginUsernameField();
-
-        if (userDB.equals(myForm.getDb()) && userTable.equals(myForm.getTable()) && myForm.getField(userLdapUID) != null) {
-            crudObject.put(MONGO_LDAP_UID, generateLdapUID(null));
-        }
-
-        if (!loginController.isUserInRole(myForm.getMyProject().getAdminRole())) {
-            DatabaseUser loginRecord = loginController.getLoggedUserDetail().getDbo();
-            if (loginRecord != null) {
-                crudObject.put(formService.getMyForm().getLoginFkField(), loginRecord.getObjectId());
-            }
-        }
-
-        crudObject.put(INODE, myForm);
-
-        return crudObject;
-
-    }
-
     public String showApi() {
         dialogController.showPopup("wvRestCurlDlg");
         return null;
-    }
-
-    private String generateLdapUID(String memberType) {
-        String ldapUID = "Yeni Kurum tanımlamalarında \"Üye Tipi\" seçimine göre bu alan otomatik değişecektir. Lütfen Üye Tipi seçiniz ...";
-        if (memberType != null) {
-            ldapUID = memberType;
-        }
-        return ldapUID;
     }
 
     private void prepareJsfComponentMap(FmsForm inodeMyForm) throws FormConfigException {
@@ -1710,194 +1676,27 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
 
     @Override
     public List<Map> findLazyData(int startRow, int maxResults, Map sortMap) throws NullNotExpectedException {
-
         if (rowCount > limit) {
             return new ArrayList<>();
         }
-
-        FmsForm myForm = formService.getMyForm();
-        if (myForm == null || myForm.getKey() == null) {
-            return Collections.emptyList();
-        }
-
-        if (sortMap == null) {
-            sortMap = new HashMap<>();
-            if (myForm.getDefaultSortField() != null) {
-                // we use LinkedHasMap to preserve an original Map key order
-                sortMap = new LinkedHashMap(myForm.getDefaultSortField());
-            }
-        }
-
-        List<Map> list = mongoDbUtil.find(formService.getMyForm(), myForm.getTable(), filterService.getTableFilterCurrent(), null, startRow, maxResults, sortMap, null);
-
-        additionalRows(myForm, list);
-
-        calculateColumns(list);
-
-        // FIXME : Generalize it : Ortaklık Yapısı
-        if ("OY".equals(formService.getMyForm().getForm())) {
-            double sum = 0D;
-            for (Map<String, Object> map : list) {
-                Object obj = map.get(SHARE_AMOUNT);
-                if (obj instanceof Number) {
-                    sum += ((Number) obj).doubleValue();
-                }
-            }
-            for (Map<String, Object> map : list) {
-                Object obj = map.get(SHARE_AMOUNT);
-                if (obj instanceof String) {
-                    obj = 0D;
-                }
-                if (obj != null && sum != 0D) {
-                    map.put("sharePercent", 100 * ((Number) obj).doubleValue() / sum);
-                }
-            }
-
-            Map<String, Object> calculcateSum = new HashMap<>();
-            calculcateSum.put(MONGO_ID, "dummy_sum_id");
-            calculcateSum.put(formService.getMyForm().getLoginFkField(), "");
-            calculcateSum.put(PERIOD, "");
-            calculcateSum.put("partnerNameTitle", "Toplam");
-            calculcateSum.put(SHARE_AMOUNT, sum);
-            calculcateSum.put("sharePercent", 100);
-            calculcateSum.put(CALCULATE, true);
-            calculcateSum.put(STYLE, "background:paleGreen;text-align:right");
-            list.add(calculcateSum);
-        }
-
-        return list;
-
-    }
-
-    private void additionalRows(FmsForm myForm, List<Map> list) {
-        List<AdditionalRow> additionalRows = myForm.getAdditionalRows();
-
-        for (AdditionalRow additionalRow : additionalRows) {
-
-            if (!"external_api".equals(additionalRow.getType())) {
-                continue;
-            }
-
-            try {
-                Document filter = new Document(filterService.getTableFilterCurrent());
-
-                // 1. Unpack Member array collection paths safely
-                List<String> memberIds = new ArrayList<>();
-                if (filter.get("member") != null) {
-                    Object memberObj = filter.get("member");
-                    if (memberObj instanceof Document && ((Document) memberObj).containsKey("$in")) {
-                        List<?> rawList = ((Document) memberObj).getList("$in", Object.class);
-                        for (Object item : rawList) {
-                            memberIds.add(item instanceof ObjectId ? ((ObjectId) item).toHexString() : item.toString());
-                        }
-                    } else {
-                        memberIds.add(memberObj instanceof ObjectId ? ((ObjectId) memberObj).toHexString() : memberObj.toString());
-                    }
-                }
-
-// 2. Unpack Period array collection paths safely
-                List<String> periodIds = new ArrayList<>();
-                if (filter.get("period") != null) {
-                    Object periodObj = filter.get("period");
-                    if (periodObj instanceof Document && ((Document) periodObj).containsKey("$in")) {
-                        List<?> rawList = ((Document) periodObj).getList("$in", Object.class);
-                        for (Object item : rawList) {
-                            periodIds.add(item instanceof ObjectId ? ((ObjectId) item).toHexString() : item.toString());
-                        }
-                    } else {
-                        periodIds.add(periodObj instanceof ObjectId ? ((ObjectId) periodObj).toHexString() : periodObj.toString());
-                    }
-                }
-
-                // Guard Check: Skip execution if both lists came back completely empty
-                if (memberIds.isEmpty() || periodIds.isEmpty()) {
-                    logger.warn("Skipping REST execution: 'member' or 'period' filter fields are empty.");
-                    continue;
-                }
-
-                Map<String, Object> requestPayload = new HashMap<>();
-                requestPayload.put("members", memberIds);
-                requestPayload.put("periods", periodIds);
-                requestPayload.put("table", myForm.getTable());
-
-                String TARGET_URL = "http://localhost:8080" + additionalRow.getUri();
-
-                List<Document> restSummaryRows = new ArrayList<>();
-
-                // 1. Instantiate the native Jakarta REST client worker engine
-                try (Client client = ClientBuilder.newClient()) {
-                    // 2. Dispatch the HTTP POST execution payload over the wire
-                    Response response = client.target(TARGET_URL)
-                            .request(MediaType.APPLICATION_JSON)
-                            .header("X-API-KEY", myForm.getMyProject().getApiToken()).header("X-API-PROJECT", myForm.getMyProject().getKey())
-                            .post(Entity.entity(requestPayload, MediaType.APPLICATION_JSON));
-
-                    // 3. Validate output response signals cleanly
-                    if (response.getStatus() == Response.Status.OK.getStatusCode()) {
-                        // Read the dynamic JSON array returned by the REST service
-                        List<Map<String, Object>> responseList = response.readEntity(new jakarta.ws.rs.core.GenericType<List<Map<String, Object>>>() {
-                        });
-
-                        if (responseList != null) {
-                            for (Map<String, Object> map : responseList) {
-                                restSummaryRows.add(new Document(map));
-                            }
-                        }
-                        System.out.println("Successfully fetched summaries from REST service. Rows count: " + restSummaryRows.size());
-                    } else {
-                        System.err.println("Failed to execute calculation microservice. HTTP Status Code: " + response.getStatus());
-                        System.err.println("Error output detail: " + response.readEntity(String.class));
-                    }
-                    response.close();
-                } catch (Exception e) {
-                    logger.error("REST connection connection error encountered: " + e.getMessage(), e);
-                }
-
-                // 4. PROCESS THE RETURNED DATA (Replacing the legacy runCommand system.js fallback)
-
-                for (Document addDoc : restSummaryRows) {
-                    // Assign a new runtime ID string signature to map onto your framework components
-                    addDoc.put(MONGO_ID, UUID.randomUUID().toString());
-
-                    // Convert 'member' back to BSON ObjectId if it's a valid hex signature
-                    if (addDoc.get("member") != null) {
-                        String memberStr = addDoc.get("member").toString();
-                        if (ObjectId.isValid(memberStr)) {
-                            addDoc.put("member", new ObjectId(memberStr));
-                        }
-                    }
-
-                    // Convert 'period' back to BSON ObjectId if it's a valid hex signature
-                    if (addDoc.get("period") != null) {
-                        String periodStr = addDoc.get("period").toString();
-                        if (ObjectId.isValid(periodStr)) {
-                            addDoc.put("period", new ObjectId(periodStr));
-                        }
-                    }
-
-                    // Wrap the document natively using your existing architecture utilities
-                    list.add(mongoDbUtil.wrapIt(myForm, addDoc));
-                }
-
-
-            } catch (Exception ex) {
-                logger.error(ex.getMessage());
-            }
-        }
-    }
-
-    private void calculateColumns(List<Map> list) {
-
+        return tableQueryService.findLazyData(
+                formService.getMyForm(),
+                filterService.getTableFilterCurrent(),
+                startRow,
+                maxResults,
+                sortMap,
+                true);
     }
 
     @Override
     public int findDataCount() throws NullNotExpectedException {
-        if (!loginController.isUserInRole(formService.getMyForm().getMyProject().getAdminAndViewerRole())) {
-            if (formService.getMyForm().getLoginFkField() == null) {
-                throw new NullNotExpectedException("login foreign key had not been set");
-            }
-        }
-        return (int) mongoDbUtil.count(formService.getMyForm().getDb(), formService.getMyForm().getTable(), filterService.getTableFilterCurrent());
+        FmsForm myForm = formService.getMyForm();
+        boolean isAdminOrViewer = loginController.isUserInRole(
+                myForm.getMyProject().getAdminAndViewerRole());
+        return tableQueryService.findDataCount(
+                myForm,
+                filterService.getTableFilterCurrent(),
+                isAdminOrViewer);
     }
 
     public TreeNode getRoot() {
@@ -2130,7 +1929,13 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
 
     public String createTestData() throws Exception {
         for (int i = 0; i < 10; i++) {
-            crudObject = newObject(formService.getMyForm());
+            FmsForm currentForm = formService.getMyForm();
+            crudObject = tableQueryService.initializeNewRecord(
+                    ogmCreator.getCrudObject(),
+                    currentForm,
+                    filterService.getTableFilterCurrent(),
+                    loginController.getLoggedUserDetail().getDbo(),
+                    loginController.isUserInRole(currentForm.getMyProject().getAdminRole()));
             for (MyField field : formService.getMyForm().getFieldsAsList()) {
                 switch (field.getValueType()) {
                     case "java.lang.String":
