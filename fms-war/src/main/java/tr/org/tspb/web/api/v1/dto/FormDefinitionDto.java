@@ -21,6 +21,7 @@ public class FormDefinitionDto {
     private String userNote;
     private String constantNote;
     private boolean historyRendered;
+    private String versionCollection;
     private List<FormFieldDto> fields;
 
     public FormDefinitionDto() {
@@ -136,6 +137,14 @@ public class FormDefinitionDto {
 
     public void setHistoryRendered(boolean historyRendered) {
         this.historyRendered = historyRendered;
+    }
+
+    public String getVersionCollection() {
+        return versionCollection;
+    }
+
+    public void setVersionCollection(String versionCollection) {
+        this.versionCollection = versionCollection;
     }
 
     public List<FormFieldDto> getFields() {

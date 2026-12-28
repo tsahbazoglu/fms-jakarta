@@ -151,6 +151,7 @@ public class FormMetadataService {
         dto.setUserNote(asString(doc.get("userNote")));
         dto.setConstantNote(asString(doc.get("constantNote")));
         dto.setHistoryRendered(Boolean.TRUE.equals(doc.get("historyRendered")));
+        dto.setVersionCollection(asString(doc.get("versionCollection")));
         dto.setFields(mapFields(doc.get(FORMFIELDS)));
         return dto;
     }
