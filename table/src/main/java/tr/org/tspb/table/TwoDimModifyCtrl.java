@@ -63,6 +63,7 @@ import tr.org.tspb.datamodel.pojo.MyCommandResult;
 import tr.org.tspb.constants.exceptions.UserException;
 import tr.org.tspb.datamodel.pojo.UysListOfMapElement;
 import tr.org.tspb.service.CalcService;
+import tr.org.tspb.service.TableModifyService;
 import tr.org.tspb.service.CtrlService;
 import tr.org.tspb.util.stereotype.MyController;
 import tr.org.tspb.constants.exceptions.FormConfigException;
@@ -101,6 +102,9 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
 
     @Inject
     private CalcService calcService;
+
+    @Inject
+    private TableModifyService tableModifyService;
 
     @Inject
     //@MyWorkFlowQualifier
@@ -278,32 +282,16 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
         return null;
     }
 
-    private void localShowEimza22() throws NullNotExpectedException {
-
-        Document query = new Document();
-
-        if (!loginController.isUserInRole(formService.getMyForm().getMyProject().getAdminAndViewerRole())) {
-            if (formService.getMyForm().getLoginFkField() == null) {
-                throw new NullNotExpectedException("login foreign key had not been set");
-            }
-            query.put(formService.getMyForm().getLoginFkField(), loginController.getLoggedUserDetail().getLoginFkSearchMapInListOfValues());
-        }
-
-        query.put(FORMS, formService.getMyForm().getForm());
-
-        if (formService.getMyForm().getField(PERIOD) != null) {
-            query.put(PERIOD, getSearchObjectValue(PERIOD));
-        }
-
-        List<Map> list = repositoryService.list(formService.getMyForm().getDb(), formService.getMyForm().getTable(), query);
-
-        if (list.isEmpty()) {
-            //FIXME messagebundle
-            throw new NullNotExpectedException(tr.org.tspb.converter.props.MessageBundleLoader.getMessage("i.mzalanacak.kayitli.veriniz.tespit"));
-        }
-
-        esignDoor.initAndShowEsignDlg(list, formService.getMyForm(), "widgetVarToBeSignedDialog", MULTIPLE);
-
+    public void localShowEimza22() throws NullNotExpectedException {
+        FmsForm myForm = formService.getMyForm();
+        boolean isAdminOrViewer = loginController.isUserInRole(myForm.getMyProject().getAdminAndViewerRole());
+        Object periodVal = myForm.getField(PERIOD) != null ? getSearchObjectValue(PERIOD) : null;
+        List<Map> list = tableModifyService.queryEimzaRecords(
+                myForm,
+                isAdminOrViewer,
+                loginController.getLoggedUserDetail().getLoginFkSearchMapInListOfValues(),
+                periodVal);
+        esignDoor.initAndShowEsignDlg(list, myForm, "widgetVarToBeSignedDialog", MULTIPLE);
     }
 
     public List<Map<String, Object>> getSelectedRow() {
@@ -437,7 +425,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
         return null;
     }
 
-    private void resetActions() {
+    public void resetActions() {
         MyActions myActions = ogmCreator.getMyActions(formService.getMyForm(), loginController.getRoleMap(), filterService.getTableFilterCurrent(), loginController.getLoggedUserDetail());
         formService.getMyForm().initActions(myActions);
     }
@@ -449,7 +437,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
         return null;
     }
 
-    private void search() {
+    public void search() {
         try {
             filterService.createTableFilterCurrent(formService.getMyForm());
             //FIXME 02.10.2019 Volkan&Telman : set row count also on drawGUI phase
@@ -733,11 +721,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
         return null;
     }
 
-    public String saveObject(MyCommandResult smControlResult)
-            throws UserException, NullNotExpectedException, FormConfigException,
-            MessagingException, ScriptException, NoSuchMethodException,
-            ELException, MongoOrmFailedException, ParseException, MoreThenOneInListException,
-            RecursiveLimitExceedException, net.sourceforge.jeval.EvaluationException {
+    public String saveObject(MyCommandResult smControlResult) throws Exception {
 
         if (repositoryService.runEventPreSaveV1(filterService.getTableFilterCurrent(), crudObject)) {
             return null;
@@ -868,141 +852,48 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
         return null;
     }
 
-    private String buildFieldErrorMessage(Exception ex) {
-        String formName = (formService != null && formService.getMyForm() != null && formService.getMyForm().getName() != null && !formService.getMyForm().getName().isBlank())
-                ? formService.getMyForm().getName() : null;
-
-        String rawMsg = ex.getMessage() != null ? ex.getMessage() : ex.toString();
-        String explanation;
-
-        if (ex instanceof NullPointerException) {
-            String npeDesc = MessageBundleLoader.getMessage("beklenmeyen.bos.deger.hatasi",
-                    "Beklenmeyen boş/null veri hatası. Gerekli bir alan veya ayar verisi eksik.");
-            explanation = "<b>" + npeDesc + "</b>";
-            if (rawMsg != null && !rawMsg.isBlank()) {
-                explanation += "<br/><span class='text-xs text-600 font-italic'>(" + rawMsg + ")</span>";
-            }
-        } else {
-            explanation = rawMsg;
-        }
-
-        if (currentProcessingField != null && (rawMsg == null || !rawMsg.contains(currentProcessingField))) {
-            MyField field = (formService != null && formService.getMyForm() != null)
-                    ? formService.getMyForm().getField(currentProcessingField) : null;
-            String fieldName = (field != null && field.getName() != null && !field.getName().isBlank())
-                    ? field.getName()
-                    : (field != null && field.getShortName() != null ? field.getShortName() : currentProcessingField);
-            String fieldPrefix = MessageBundleLoader.getMessage("form.alani.hatasi",
-                    "Form alanı ['{0}' (key: '{1}')] işlenirken hata oluştu:", fieldName, currentProcessingField);
-            return fieldPrefix + "<br/>" + explanation;
-        }
-
-        if (formName != null) {
-            String formPrefix = MessageBundleLoader.getMessage("form.kayit.hatasi",
-                    "''{0}'' formu kaydedilirken hata oluştu:", formName);
-            return formPrefix + "<br/>" + explanation;
-        }
-
-        String saveError = MessageBundleLoader.getMessage("kayit.sirasinda.hata.olustu",
-                "Kaydetme işlemi sırasında bir hata oluştu.");
-        return saveError + "<br/>" + explanation;
+    public String buildFieldErrorMessage(Exception ex) {
+        return tableModifyService.buildUserFriendlyFieldError(
+                formService != null ? formService.getMyForm() : null,
+                currentProcessingField,
+                ex);
     }
 
     public Map requiredMap() {
         return mapRequired;
     }
 
-    private MyMap retrieveObjectFromDB(Map map, Boolean recall) throws FormConfigException {
+    public MyMap retrieveObjectFromDB(Map map, Boolean recall) throws FormConfigException {
+        FmsForm myForm = formService.getMyForm();
+        map = tableModifyService.reloadAndNormalizeRecord(myForm, map, Boolean.TRUE.equals(recall));
 
-        if (recall) {
-            map = mongoDbUtil.findOne(formService.getMyForm().getDb(), formService.getMyForm().getTable(), new Document(MONGO_ID, map.get(MONGO_ID)));
-        }
-
-        handleChilds(map);
-
-        ctrlService.checkRecordConverterValueType(new Document(map), formService.getMyForm());
-
+        ctrlService.checkRecordConverterValueType(new Document(map), myForm);
         MyMap myMap = prepareCrudObject(map);
 
-        List<Map> listOfCruds = new ArrayList();
+        List<Map> listOfCruds = new ArrayList<>();
         listOfCruds.add(new Document(myMap));
+        esignDoor.initEsignCtrl(myForm, listOfCruds, null, UNIQUE);
 
-        esignDoor.initEsignCtrl(formService.getMyForm(), listOfCruds, null, UNIQUE);
-
-        //FIXME  : make this snippet selectedForm dependable
         HttpSession httpSession = (HttpSession) FacesContext.getCurrentInstance().getExternalContext().getSession(false);
-
-        mapRequired = new HashMap();
-        if (HAYIR.equals(myMap.get("is_operated"))) {
-            mapRequired.put("period", true);
-            mapRequired.put("is_operated", true);
-            mapRequired.put("continent", false);
-            mapRequired.put("country", false);
-            mapRequired.put("stock_market", false);
-            mapRequired.put("clearing_house_name", false);
-            mapRequired.put("trading_volume_client", false);
-            mapRequired.put("trading_volume_portfolio", false);
-            httpSession.setAttribute(HTTP_SESSION_ATTR_MAP_REQURED_CONTROL, mapRequired);
-        } else {
-            httpSession.removeAttribute(HTTP_SESSION_ATTR_MAP_REQURED_CONTROL);
+        Map<String, Boolean> override = tableModifyService.buildYpiRequiredOverrideMap(myMap);
+        mapRequired = override != null ? override : new HashMap<>();
+        if (httpSession != null) {
+            if (override != null) {
+                httpSession.setAttribute(HTTP_SESSION_ATTR_MAP_REQURED_CONTROL, mapRequired);
+            } else {
+                httpSession.removeAttribute(HTTP_SESSION_ATTR_MAP_REQURED_CONTROL);
+            }
         }
-
         return myMap;
     }
 
-    protected Map<String, List> internalCheck()
-
-            throws ScriptException, NoSuchMethodException, MongoOrmFailedException, NullNotExpectedException,
-            FormConfigException, ParseException, MoreThenOneInListException, RecursiveLimitExceedException,
-            net.sourceforge.jeval.EvaluationException {
-
-        Map<String, List> returnMap = new HashMap();
-        returnMap.put(SUCCESS_LIST, new ArrayList<>());
-        returnMap.put(FAIL_LIST, new ArrayList<>());
-
-        CtrlItems docConstraintItems = formService.getMyForm().getConstraintItems();
-
-        String apiToken = formService.getMyForm().getMyProject().getApiToken();
-        String projectKey = formService.getMyForm().getMyProject().getKey();
-
-        if (docConstraintItems == null) {
-            return returnMap;
-        }
-
-        List<Document> constraintCursor = ctrlService.createConstraintCursor(docConstraintItems, filterService.getTableFilterCurrent());
-
-        for (Document next : constraintCursor) {
-            MyConstraintFormula myConstraintFormula = new MyConstraintFormula(next);
-            Document myCrudObject = new Document(crudObject);
-            // we remove it bacuase of MyForm class cannot be serialized for mongo.doEval
-            myCrudObject.remove(INODE);
-
-            //  try {
-            ctrlService.init(formService.getMyForm().getMyProject().getConfigTable());
-
-            List<Map> resultListOfMap = ctrlService.runConstraintCrossCheck(projectKey, apiToken, myConstraintFormula,
-                    true, new Object[]{filterService.getTableFilterCurrent(),
-                            loginController.getRolesAsSet(), myCrudObject}, null,
-                    filterService.getTableFilterCurrent());
-
-            for (Map map : resultListOfMap) {
-                myConstraintFormula.setControlResult(new MyControlResult(map));
-                if (myConstraintFormula.getControlResult().isResult()) {
-                    returnMap.get(SUCCESS_LIST).add(myConstraintFormula);
-                } else {
-                    returnMap.get(FAIL_LIST).add(myConstraintFormula);
-                }
-            }
-//            } catch (Exception e) {
-//                throw new Exception(MessageFormat.format("exception:{0}<br/>transferOrder:{1}<br/>name:{2}<br/>constraint:{3}<br/>",
-//                        e.getMessage(),
-//                        myConstraintFormula.getTransferOrder(),
-//                        myConstraintFormula.getName(),
-//                        myConstraintFormula), e);
-//            }
-        }
-
-        return returnMap;
+    public Map<String, List> internalCheck() throws Exception {
+        return tableModifyService.runConstraintChecks(
+                formService.getMyForm(),
+                crudObject,
+                filterService.getTableFilterCurrent(),
+                loginController.getRolesAsSet(),
+                ctrlService);
     }
 
     public String copyObject() {
@@ -1387,7 +1278,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
         return null;
     }
 
-    private void informAndReset(String successMessage) {
+    public void informAndReset(String successMessage) {
         putSearchObjectValue(PERIOD, SelectOneObjectIdConverter.NULL_VALUE);
         resetActions();
         actionSearchObject();
@@ -1406,20 +1297,11 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
         return null;
     }
 
-    private void prepareJsfComponentMap(FmsForm inodeMyForm) throws FormConfigException {
-
+    public void prepareJsfComponentMap(FmsForm inodeMyForm) throws FormConfigException {
         setHeaderTitle(inodeMyForm.getName());
-
         setComponentMap(new HashMap());
-
-        for (String key : inodeMyForm.getFieldsKeySet()) {
-            if (crudObject.get(key) instanceof Document) {
-                ObjectId id = (ObjectId) ((Document) crudObject.get(key)).get(MONGO_ID);
-                if (id != null) {
-                    crudObject.put(key, id);
-                }
-            }
-        }
+        tableModifyService.unwrapDocumentIdsAndApplyDefaults(
+                inodeMyForm, crudObject, filterService.getTableFilterCurrent(), loginController.getRolesAsList());
 
         if (crudObject.isEmpty()) {
             return;
@@ -1431,26 +1313,6 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
             try {
                 // recalculate rendered property
                 fieldStructure.calcWfRendered(crudObject, loginController.getRoleMap(), filterService.getTableFilterCurrent());
-
-                // recalculate defaultValue property
-                Object defaultValueObject = formService.getMyForm().getField(key).getDefaultValue();
-
-                if (defaultValueObject != null && crudObject.get(key) == null) {
-
-                    if (defaultValueObject instanceof String) {
-                        crudObject.put(key, defaultValueObject);
-                    } else if (defaultValueObject instanceof List) {
-                        crudObject.put(key, defaultValueObject);
-                    } else if (defaultValueObject instanceof Number) {
-                        crudObject.put(key, defaultValueObject);
-                    } else if (defaultValueObject instanceof ObjectId) {
-                        crudObject.put(key, defaultValueObject);
-                    } else if (defaultValueObject instanceof Code) {
-                        String code = ((Code) defaultValueObject).getCode();
-                        Document commandResult = mongoDbUtil.runCommand(formService.getMyForm().getDb(), code, filterService.getTableFilterCurrent(), loginController.getRolesAsList());
-                        crudObject.put(key, commandResult.get(RETVAL));
-                    }
-                }
 
                 if (getInputFile().equals(fieldStructure.getComponentType())) {
                     setFileLimit(fieldStructure.getFileLimit());
@@ -1837,28 +1699,8 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
      * @see java.util.Map
      * @see org.bson.Document
      */
-    private void handleChilds(Map map) {
-        if (formService.getMyForm().isHasChildFields()) {
-
-            List listOfChilds = (List) map.get(MyMap.__CHILDS);
-
-            List<Map> listOfMap = new ArrayList<>();
-
-            if (listOfChilds != null) {
-                for (Object child : listOfChilds) {
-                    if (child instanceof Document) {
-                        MyMap myMap = new MyMap();
-                        for (String key : ((Document) child).keySet()) {
-                            myMap.put(key, ((Document) child).get(key));
-                        }
-                        listOfMap.add(myMap);
-                    }
-                }
-            }
-
-            map.put(MyMap.__CHILDS, listOfMap);
-
-        }
+    public void handleChilds(Map map) {
+        tableModifyService.normalizeChildRecords(formService.getMyForm(), map);
     }
 
     public void ajaxActionOnChildField(final AjaxBehaviorEvent event) {
