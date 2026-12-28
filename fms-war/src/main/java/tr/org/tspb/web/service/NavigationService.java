@@ -14,6 +14,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.slf4j.Logger;
@@ -43,6 +45,15 @@ import tr.org.tspb.web.api.v1.dto.NavigationModuleDto;
 public class NavigationService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(NavigationService.class);
+    private static final long NAV_CACHE_TTL_MS = 60_000L;
+
+    private record CachedNavTree(List<NavigationModuleDto> modules, long expiresAtMs) {}
+
+    private final Map<String, CachedNavTree> navTreeCache = new ConcurrentHashMap<>();
+
+    public void clearCache() {
+        navTreeCache.clear();
+    }
 
     @Inject
     @KeepOpenQualifier
@@ -65,6 +76,14 @@ public class NavigationService {
      * accessible to the given user roles.
      */
     public List<ModuleItem> loadModuleItems(Collection<String> roles)
+            throws NullNotExpectedException, FormConfigException {
+        return loadModuleItemsInternal(roles, null, null);
+    }
+
+    private List<ModuleItem> loadModuleItemsInternal(
+            Collection<String> roles,
+            Map<String, Integer> dimByFormKey,
+            Map<String, String> typeByFormKey)
             throws NullNotExpectedException, FormConfigException {
         Set<String> roleSet = normalizeRoles(roles);
         if (roleSet.isEmpty()) {
@@ -99,7 +118,7 @@ public class NavigationService {
 
         boolean isArchitect = roleSet.contains(ProjectConstants.ARCHITECT_ROLE);
         for (ModuleItem moduleItem : moduleList) {
-            List<FormDef> forms = loadModuleForms(moduleItem, roleSet, roleList, isArchitect);
+            List<FormDef> forms = loadModuleForms(moduleItem, roleSet, roleList, isArchitect, dimByFormKey, typeByFormKey);
             moduleItem.createList(forms);
         }
 
@@ -107,18 +126,31 @@ public class NavigationService {
     }
 
     /**
-     * Returns the role-filtered navigation tree as API DTOs.
+     * Returns the role-filtered navigation tree as API DTOs (cached per role-set for 60s).
      */
     public List<NavigationModuleDto> getNavigationTree(Collection<String> roles) {
         try {
             Set<String> roleSet = normalizeRoles(roles);
-            List<String> roleList = new ArrayList<>(roleSet);
-            List<ModuleItem> items = loadModuleItems(roles);
+            if (roleSet.isEmpty()) {
+                return Collections.emptyList();
+            }
+            String cacheKey = String.join(",", new TreeSet<>(roleSet));
+            long now = System.currentTimeMillis();
+            CachedNavTree cached = navTreeCache.get(cacheKey);
+            if (cached != null && cached.expiresAtMs() > now) {
+                return cached.modules();
+            }
+
+            Map<String, Integer> dimByFormKey = new HashMap<>();
+            Map<String, String> typeByFormKey = new HashMap<>();
+            List<ModuleItem> items = loadModuleItemsInternal(roleSet, dimByFormKey, typeByFormKey);
             List<NavigationModuleDto> result = new ArrayList<>(items.size());
             for (ModuleItem item : items) {
-                result.add(toModuleDto(item, roleSet, roleList));
+                result.add(toModuleDto(item, dimByFormKey, typeByFormKey));
             }
-            return result;
+            List<NavigationModuleDto> immutable = Collections.unmodifiableList(result);
+            navTreeCache.put(cacheKey, new CachedNavTree(immutable, now + NAV_CACHE_TTL_MS));
+            return immutable;
         } catch (FormConfigException | NullNotExpectedException ex) {
             LOGGER.error("Configuration error while loading navigation tree", ex);
             throw ApiException.internalError(
@@ -151,7 +183,9 @@ public class NavigationService {
             ModuleItem moduleItem,
             Set<String> roleSet,
             List<String> roleList,
-            boolean isArchitect) {
+            boolean isArchitect,
+            Map<String, Integer> dimByFormKey,
+            Map<String, String> typeByFormKey) {
         String configTable = moduleItem.getProject().getConfigTable();
         List<FormItem> formItems = new ArrayList<>();
 
@@ -159,7 +193,7 @@ public class NavigationService {
         Document legacyQuery = new Document()
                 .append(UPPER_NODES.concat(DOT).concat(moduleItem.getModuleKey()), new Document(DOLAR_EXISTS, true))
                 .append(ACCESS_CONTROL, new Document(DOLAR_IN, roleList));
-        collectEnabledForms(mongoDbUtil.find(CONFIG_DB, configTable, legacyQuery), roleSet, formItems);
+        collectEnabledForms(mongoDbUtil.find(CONFIG_DB, configTable, legacyQuery), roleSet, formItems, dimByFormKey, typeByFormKey);
 
         // Schema v1.10 / v1.11 upperNodes array/value schema
         Bson v110Filter = Filters.and(
@@ -168,7 +202,7 @@ public class NavigationService {
                         Filters.eq(FmsForm.SCHEMA_VERSION, FmsForm.SCHEMA_VERSION_111)),
                 Filters.eq(UPPER_NODES, moduleItem.getModuleKey()),
                 Filters.eq(ACCESS_CONTROL, new Document(DOLAR_IN, roleList)));
-        collectEnabledForms(mongoDbUtil.find(CONFIG_DB, configTable, v110Filter), roleSet, formItems);
+        collectEnabledForms(mongoDbUtil.find(CONFIG_DB, configTable, v110Filter), roleSet, formItems, dimByFormKey, typeByFormKey);
 
         formItems.sort(Comparator.comparingInt(FormItem::getMenuOrder));
 
@@ -181,7 +215,12 @@ public class NavigationService {
         return formDefs;
     }
 
-    private void collectEnabledForms(List<Document> docs, Set<String> roleSet, List<FormItem> target) {
+    private void collectEnabledForms(
+            List<Document> docs,
+            Set<String> roleSet,
+            List<FormItem> target,
+            Map<String, Integer> dimByFormKey,
+            Map<String, String> typeByFormKey) {
         if (docs == null) {
             return;
         }
@@ -196,6 +235,18 @@ public class NavigationService {
                     continue;
                 }
             }
+            String fk = doc.getString(FORM_KEY);
+            if (fk != null) {
+                if (dimByFormKey != null) {
+                    Integer resolvedDim = FormMetadataService.resolveDimension(doc, roleSet);
+                    if (resolvedDim != null) {
+                        dimByFormKey.put(fk, resolvedDim);
+                    }
+                }
+                if (typeByFormKey != null && doc.get("formType") != null) {
+                    typeByFormKey.put(fk, doc.get("formType").toString());
+                }
+            }
             target.add(new FormItem(doc));
         }
     }
@@ -207,47 +258,10 @@ public class NavigationService {
         return new MyProject(projectDoc, null, null, null, null);
     }
 
-    private NavigationModuleDto toModuleDto(ModuleItem item, Set<String> roleSet, List<String> roleList) {
-        Map<String, Integer> dimByFormKey = new HashMap<>();
-        Map<String, String> typeByFormKey = new HashMap<>();
-        try {
-            if (item.getProject() != null && item.getProject().getConfigTable() != null && mongoDbUtil != null) {
-                String configTable = item.getProject().getConfigTable();
-                List<Document> docs = new ArrayList<>();
-                Document legacyQuery = new Document()
-                        .append(UPPER_NODES.concat(DOT).concat(item.getModuleKey()), new Document(DOLAR_EXISTS, true))
-                        .append(ACCESS_CONTROL, new Document(DOLAR_IN, roleList));
-                List<Document> legacyDocs = mongoDbUtil.find(CONFIG_DB, configTable, legacyQuery);
-                if (legacyDocs != null) {
-                    docs.addAll(legacyDocs);
-                }
-                Bson v110Filter = Filters.and(
-                        Filters.or(
-                                Filters.eq(FmsForm.SCHEMA_VERSION, FmsForm.SCHEMA_VERSION_110),
-                                Filters.eq(FmsForm.SCHEMA_VERSION, FmsForm.SCHEMA_VERSION_111)),
-                        Filters.eq(UPPER_NODES, item.getModuleKey()),
-                        Filters.eq(ACCESS_CONTROL, new Document(DOLAR_IN, roleList)));
-                List<Document> v110Docs = mongoDbUtil.find(CONFIG_DB, configTable, v110Filter);
-                if (v110Docs != null) {
-                    docs.addAll(v110Docs);
-                }
-                for (Document d : docs) {
-                    String fk = d.getString(FORM_KEY);
-                    if (fk == null) continue;
-                    Integer resolvedDim = FormMetadataService.resolveDimension(d, roleSet);
-                    if (resolvedDim != null) {
-                        dimByFormKey.put(fk, resolvedDim);
-                    }
-                    Object ft = d.get("formType");
-                    if (ft != null) {
-                        typeByFormKey.put(fk, ft.toString());
-                    }
-                }
-            }
-        } catch (Exception ex) {
-            LOGGER.warn("Could not resolve form dimensions for module [{}]: {}", item.getModuleKey(), ex.getMessage());
-        }
-
+    private NavigationModuleDto toModuleDto(
+            ModuleItem item,
+            Map<String, Integer> dimByFormKey,
+            Map<String, String> typeByFormKey) {
         List<NavigationFormDto> forms = new ArrayList<>();
         if (item.getMyLinks() != null) {
             for (FormDef def : item.getMyLinks()) {

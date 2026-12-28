@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.bson.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,6 +36,15 @@ import tr.org.tspb.web.api.v1.dto.FormFieldDto;
 public class FormMetadataService {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(FormMetadataService.class);
+    private static final long FORM_DOC_CACHE_TTL_MS = 60_000L;
+
+    private record CachedFormDoc(Document doc, long expiresAtMs) {}
+
+    private final Map<String, CachedFormDoc> formDocCache = new ConcurrentHashMap<>();
+
+    public void clearCache() {
+        formDocCache.clear();
+    }
 
     @Inject
     @KeepOpenQualifier
@@ -58,17 +68,29 @@ public class FormMetadataService {
         }
 
         Set<String> roleSet = normalizeRoles(roles);
-        String configTable = resolveProjectConfigTable(projectKey.trim());
+        String cleanProjectKey = projectKey.trim();
+        String cleanFormKey = formKey.trim();
+        String cacheKey = cleanProjectKey + ":" + cleanFormKey;
 
+        long now = System.currentTimeMillis();
+        CachedFormDoc cached = formDocCache.get(cacheKey);
         Document formDoc;
-        try {
-            formDoc = mongoDbUtil.findOne(CONFIG_DB, configTable, new Document(FORM_KEY, formKey.trim()));
-        } catch (Exception ex) {
-            LOGGER.error("Failed to load form definition [{}.{}]", projectKey, formKey, ex);
-            throw ApiException.internalError(
-                    "form_load_failed",
-                    "Form tanımı yüklenirken bir hata oluştu.",
-                    ex);
+        if (cached != null && cached.expiresAtMs() > now) {
+            formDoc = cached.doc();
+        } else {
+            String configTable = resolveProjectConfigTable(cleanProjectKey);
+            try {
+                formDoc = mongoDbUtil.findOne(CONFIG_DB, configTable, new Document(FORM_KEY, cleanFormKey));
+            } catch (Exception ex) {
+                LOGGER.error("Failed to load form definition [{}.{}]", cleanProjectKey, cleanFormKey, ex);
+                throw ApiException.internalError(
+                        "form_load_failed",
+                        "Form tanımı yüklenirken bir hata oluştu.",
+                        ex);
+            }
+            if (formDoc != null) {
+                formDocCache.put(cacheKey, new CachedFormDoc(formDoc, now + FORM_DOC_CACHE_TTL_MS));
+            }
         }
 
         if (formDoc == null) {

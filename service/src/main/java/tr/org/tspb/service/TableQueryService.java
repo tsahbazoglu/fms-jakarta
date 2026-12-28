@@ -15,13 +15,13 @@ import static tr.org.tspb.constants.ProjectConstants.STYLE;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
-import jakarta.ws.rs.client.Client;
-import jakarta.ws.rs.client.ClientBuilder;
-import jakarta.ws.rs.client.Entity;
-import jakarta.ws.rs.core.GenericType;
-import jakarta.ws.rs.core.MediaType;
-import jakarta.ws.rs.core.Response;
 import java.io.Serializable;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -56,6 +56,9 @@ import tr.org.tspb.util.tools.MongoDbUtilIntr;
 public class TableQueryService implements Serializable {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TableQueryService.class);
+    private static final HttpClient SHARED_HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
 
     @Inject
     @KeepOpenQualifier
@@ -255,26 +258,31 @@ public class TableQueryService implements Serializable {
                 String targetUrl = "http://localhost:8080" + additionalRow.getUri();
                 List<Document> restSummaryRows = new ArrayList<>();
 
-                try (Client client = ClientBuilder.newClient()) {
-                    Response response = client.target(targetUrl)
-                            .request(MediaType.APPLICATION_JSON)
-                            .header("X-API-KEY", myForm.getMyProject().getApiToken())
-                            .header("X-API-PROJECT", myForm.getMyProject().getKey())
-                            .post(Entity.entity(requestPayload, MediaType.APPLICATION_JSON));
+                try {
+                    String jsonBody = new Document(requestPayload).toJson();
+                    HttpRequest request = HttpRequest.newBuilder()
+                            .uri(URI.create(targetUrl))
+                            .timeout(Duration.ofSeconds(15))
+                            .header("Content-Type", "application/json")
+                            .header("Accept", "application/json")
+                            .header("X-API-KEY", String.valueOf(myForm.getMyProject().getApiToken()))
+                            .header("X-API-PROJECT", String.valueOf(myForm.getMyProject().getKey()))
+                            .POST(HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8))
+                            .build();
 
-                    if (response.getStatus() == Response.Status.OK.getStatusCode()) {
-                        List<Map<String, Object>> responseList = response.readEntity(
-                                new GenericType<List<Map<String, Object>>>() {});
-                        if (responseList != null) {
-                            for (Map<String, Object> map : responseList) {
-                                restSummaryRows.add(new Document(map));
-                            }
+                    HttpResponse<String> response = SHARED_HTTP_CLIENT.send(
+                            request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+                    if (response.statusCode() == 200 && response.body() != null && !response.body().isBlank()) {
+                        Document wrapped = Document.parse("{\"items\":" + response.body() + "}");
+                        List<Document> parsedList = wrapped.getList("items", Document.class);
+                        if (parsedList != null) {
+                            restSummaryRows.addAll(parsedList);
                         }
                     } else {
                         LOGGER.warn("Calculation microservice returned HTTP {} for {}",
-                                response.getStatus(), targetUrl);
+                                response.statusCode(), targetUrl);
                     }
-                    response.close();
                 } catch (Exception ex) {
                     LOGGER.error("REST error invoking additionalRows endpoint {}: {}", targetUrl, ex.getMessage(), ex);
                 }
@@ -322,30 +330,44 @@ public class TableQueryService implements Serializable {
     }
 
     /**
-     * Counts matching 2D table records after validating member foreign-key configuration.
+     * Counts records in a MongoDB collection matching the given filter.
+     * Shared by both JSF 2D bridges and REST API {@code FormDataService}.
      */
-    @SuppressWarnings("unchecked")
-    public int findDataCount(FmsForm myForm, Map filter, boolean isAdminOrViewer)
-            throws NullNotExpectedException {
-        if (!isAdminOrViewer && myForm.getLoginFkField() == null) {
-            throw new NullNotExpectedException("login foreign key had not been set");
-        }
-        Bson bsonFilter = filter instanceof Bson b
-                ? b
-                : (filter != null ? new Document(filter) : new Document());
-        return (int) mongoDbUtil.count(myForm.getDb(), myForm.getTable(), bsonFilter);
+    public long countRecords(String db, String table, Bson filter) {
+        Bson safeFilter = filter != null ? filter : new Document();
+        return mongoDbUtil.count(db, table, safeFilter);
     }
 
-    @SuppressWarnings("unchecked")
-    private void appendOwnershipSummaryRow(FmsForm myForm, List<Map> list) {
+    /**
+     * Fetches a paginated slice of raw {@link Document}s from MongoDB.
+     * Shared by both JSF 2D bridges and REST API {@code FormDataService}.
+     */
+    public List<Document> findRecordsPaged(String db, String table, Document filter, int skip, int limit) {
+        Document safeFilter = filter != null ? filter : new Document();
+        List<Document> docs = mongoDbUtil.findSkipLimit(db, table, safeFilter, skip, limit);
+        return docs != null ? docs : Collections.emptyList();
+    }
+
+    /**
+     * Appends calculated {@code sharePercent} values and the {@code Toplam} summary row
+     * when {@code formCode} is {@code "OY"} (Ortaklık Yapısı).
+     * Shared by both JSF 2D views and REST API {@code FormDataService}.
+     */
+    public void enrichOwnershipSummaryIfApplicable(
+            String formCode,
+            String loginFkField,
+            List<Map<String, Object>> rows) {
+        if (!"OY".equals(formCode) || rows == null || rows.isEmpty()) {
+            return;
+        }
         double sum = 0D;
-        for (Map<String, Object> map : list) {
+        for (Map<String, Object> map : rows) {
             Object obj = map.get(SHARE_AMOUNT);
             if (obj instanceof Number n) {
                 sum += n.doubleValue();
             }
         }
-        for (Map<String, Object> map : list) {
+        for (Map<String, Object> map : rows) {
             Object obj = map.get(SHARE_AMOUNT);
             if (obj instanceof String) {
                 obj = 0D;
@@ -357,13 +379,35 @@ public class TableQueryService implements Serializable {
 
         Map<String, Object> calculateSum = new HashMap<>();
         calculateSum.put(MONGO_ID, "dummy_sum_id");
-        calculateSum.put(myForm.getLoginFkField(), "");
+        if (loginFkField != null) {
+            calculateSum.put(loginFkField, "");
+        }
         calculateSum.put(PERIOD, "");
         calculateSum.put("partnerNameTitle", "Toplam");
         calculateSum.put(SHARE_AMOUNT, sum);
         calculateSum.put("sharePercent", 100);
         calculateSum.put(CALCULATE, true);
         calculateSum.put(STYLE, "background:paleGreen;text-align:right");
-        list.add(calculateSum);
+        rows.add(calculateSum);
+    }
+
+    /**
+     * Counts matching 2D table records after validating member foreign-key configuration.
+     */
+    @SuppressWarnings("unchecked")
+    public int findDataCount(FmsForm myForm, Map filter, boolean isAdminOrViewer)
+            throws NullNotExpectedException {
+        if (!isAdminOrViewer && myForm.getLoginFkField() == null) {
+            throw new NullNotExpectedException("login foreign key had not been set");
+        }
+        Bson bsonFilter = filter instanceof Bson b
+                ? b
+                : (filter != null ? new Document(filter) : new Document());
+        return (int) countRecords(myForm.getDb(), myForm.getTable(), bsonFilter);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void appendOwnershipSummaryRow(FmsForm myForm, List<Map> list) {
+        enrichOwnershipSummaryIfApplicable(myForm.getForm(), myForm.getLoginFkField(), (List) list);
     }
 }

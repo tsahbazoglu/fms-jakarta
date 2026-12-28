@@ -23,11 +23,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tr.org.tspb.datamodel.dao.TagLogin;
+import tr.org.tspb.service.TableQueryService;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 import tr.org.tspb.web.api.ApiException;
@@ -47,12 +49,31 @@ public class FormDataService {
     public static final int DEFAULT_LIMIT = 50;
     public static final int MAX_LIMIT = 200;
 
+    private static final long PROPERTIES_CACHE_TTL_MS = 300_000L;
+    private static final long MEMBER_CACHE_TTL_MS = 60_000L;
+    private static final long FK_LABEL_CACHE_TTL_MS = 60_000L;
+
+    private record CachedValue<T>(T value, long expiresAtMs) {}
+
+    private volatile CachedValue<Document> productPropsCache;
+    private final Map<String, CachedValue<List<ObjectId>>> eligibleMembersCache = new ConcurrentHashMap<>();
+    private final Map<String, CachedValue<String>> fkLabelCache = new ConcurrentHashMap<>();
+
+    public void clearCaches() {
+        productPropsCache = null;
+        eligibleMembersCache.clear();
+        fkLabelCache.clear();
+    }
+
     @Inject
     @KeepOpenQualifier
     private MongoDbUtilIntr mongoDbUtil;
 
     @Inject
     private FormMetadataService formMetadataService;
+
+    @Inject
+    private TableQueryService tableQueryService;
 
     public FormDataService() {
     }
@@ -61,6 +82,7 @@ public class FormDataService {
     FormDataService(MongoDbUtilIntr mongoDbUtil, FormMetadataService formMetadataService) {
         this.mongoDbUtil = mongoDbUtil;
         this.formMetadataService = formMetadataService;
+        this.tableQueryService = new TableQueryService(mongoDbUtil);
     }
 
     public PagedRecordsDto listRecords(
@@ -89,8 +111,9 @@ public class FormDataService {
             return new PagedRecordsDto(form.getProjectKey(), form.getFormKey(), safeSkip, safeLimit, 0L, Collections.emptyList());
         }
         try {
-            long total = mongoDbUtil.count(form.getDb(), form.getTable(), filter);
-            List<Document> docs = mongoDbUtil.findSkipLimit(form.getDb(), form.getTable(), filter, safeSkip, safeLimit);
+            TableQueryService querySvc = tableQueryService != null ? tableQueryService : new TableQueryService(mongoDbUtil);
+            long total = querySvc.countRecords(form.getDb(), form.getTable(), filter);
+            List<Document> docs = querySvc.findRecordsPaged(form.getDb(), form.getTable(), filter, safeSkip, safeLimit);
 
             List<Map<String, Object>> items = new ArrayList<>();
             if (docs != null) {
@@ -98,6 +121,7 @@ public class FormDataService {
                     items.add(sanitizeDocument(doc));
                 }
                 enrichForeignKeyLabels(form, docs, items);
+                querySvc.enrichOwnershipSummaryIfApplicable(form.getFormCode(), form.getLoginFkField(), items);
             }
             return new PagedRecordsDto(form.getProjectKey(), form.getFormKey(), safeSkip, safeLimit, total, items);
         } catch (ApiException ex) {
@@ -414,7 +438,14 @@ public class FormDataService {
     }
 
     private List<ObjectId> resolveEligibleMemberIds(String memberLookupKey) {
-        ObjectId ownId = resolveMemberObjectId(memberLookupKey);
+        String key = memberLookupKey.trim();
+        long now = System.currentTimeMillis();
+        CachedValue<List<ObjectId>> cached = eligibleMembersCache.get(key);
+        if (cached != null && cached.expiresAtMs() > now) {
+            return cached.value();
+        }
+
+        ObjectId ownId = resolveMemberObjectId(key);
         if (ownId == null) {
             return Collections.emptyList();
         }
@@ -422,7 +453,7 @@ public class FormDataService {
         ids.add(ownId);
 
         try {
-            Document props = mongoDbUtil.findOne(CONFIG_DB, "properties", new Document(FORM_KEY, "product"));
+            Document props = loadProductProperties();
             if (props != null) {
                 String delegateDb = props.getString(DELEGATE_DB_NAME);
                 if (delegateDb == null || delegateDb.isBlank()) {
@@ -452,7 +483,9 @@ public class FormDataService {
         } catch (Exception ex) {
             LOGGER.warn("Could not resolve delegations for member [{}]: {}", memberLookupKey, ex.getMessage());
         }
-        return ids;
+        List<ObjectId> immutable = Collections.unmodifiableList(ids);
+        eligibleMembersCache.put(key, new CachedValue<>(immutable, now + MEMBER_CACHE_TTL_MS));
+        return immutable;
     }
 
     private ObjectId resolveMemberObjectId(String memberLookupKey) {
@@ -464,7 +497,7 @@ public class FormDataService {
             if (memberDoc != null && memberDoc.getObjectId(MONGO_ID) != null) {
                 return memberDoc.getObjectId(MONGO_ID);
             }
-            Document props = mongoDbUtil.findOne(CONFIG_DB, "properties", new Document(FORM_KEY, "product"));
+            Document props = loadProductProperties();
             if (props != null && props.get("LOGIN") instanceof Document loginDoc) {
                 TagLogin tagLogin = new TagLogin(loginDoc);
                 if (tagLogin.getDb() != null && tagLogin.getTable() != null && tagLogin.getUsernanmeField() != null) {
@@ -481,6 +514,22 @@ public class FormDataService {
             LOGGER.warn("Could not resolve member ObjectId for [{}]: {}", memberLookupKey, ex.getMessage());
         }
         return null;
+    }
+
+    private Document loadProductProperties() {
+        if (mongoDbUtil == null) {
+            return null;
+        }
+        long now = System.currentTimeMillis();
+        CachedValue<Document> cached = productPropsCache;
+        if (cached != null && cached.expiresAtMs() > now) {
+            return cached.value();
+        }
+        Document props = mongoDbUtil.findOne(CONFIG_DB, "properties", new Document(FORM_KEY, "product"));
+        if (props != null) {
+            productPropsCache = new CachedValue<>(props, now + PROPERTIES_CACHE_TTL_MS);
+        }
+        return props;
     }
 
     private FormDefinitionDto resolveAuthorizedForm(String projectKey, String formKey, Collection<String> roles) {
@@ -603,26 +652,43 @@ public class FormDataService {
             }
 
             Map<String, String> idToLabel = new LinkedHashMap<>();
-            try {
-                List<Document> refDocs = mongoDbUtil.find(
-                        lookupDb,
-                        lookupCollection,
-                        new Document(MONGO_ID, new Document("$in", new ArrayList<>(distinctIds))));
-                if (refDocs != null) {
-                    for (Document refDoc : refDocs) {
-                        ObjectId oid = refDoc.getObjectId(MONGO_ID);
-                        if (oid != null) {
-                            String label = formatLookupLabel(refDoc, field.getLookupViewFields());
-                            if (label != null && !label.isBlank()) {
-                                idToLabel.put(oid.toHexString(), label);
+            List<ObjectId> uncachedIds = new ArrayList<>();
+            long now = System.currentTimeMillis();
+            String cachePrefix = lookupDb + ":" + lookupCollection + ":";
+
+            for (ObjectId oid : distinctIds) {
+                String hex = oid.toHexString();
+                CachedValue<String> cached = fkLabelCache.get(cachePrefix + hex);
+                if (cached != null && cached.expiresAtMs() > now) {
+                    idToLabel.put(hex, cached.value());
+                } else {
+                    uncachedIds.add(oid);
+                }
+            }
+
+            if (!uncachedIds.isEmpty()) {
+                try {
+                    List<Document> refDocs = mongoDbUtil.find(
+                            lookupDb,
+                            lookupCollection,
+                            new Document(MONGO_ID, new Document("$in", uncachedIds)));
+                    if (refDocs != null) {
+                        for (Document refDoc : refDocs) {
+                            ObjectId oid = refDoc.getObjectId(MONGO_ID);
+                            if (oid != null) {
+                                String label = formatLookupLabel(refDoc, field.getLookupViewFields());
+                                if (label != null && !label.isBlank()) {
+                                    String hex = oid.toHexString();
+                                    idToLabel.put(hex, label);
+                                    fkLabelCache.put(cachePrefix + hex, new CachedValue<>(label, now + FK_LABEL_CACHE_TTL_MS));
+                                }
                             }
                         }
                     }
+                } catch (Exception ex) {
+                    LOGGER.warn("Could not resolve FK labels for field [{}] from {}.{}: {}",
+                            fieldKey, lookupDb, lookupCollection, ex.getMessage());
                 }
-            } catch (Exception ex) {
-                LOGGER.warn("Could not resolve FK labels for field [{}] from {}.{}: {}",
-                        fieldKey, lookupDb, lookupCollection, ex.getMessage());
-                continue;
             }
 
             if (idToLabel.isEmpty()) {
