@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { ProgressSpinner } from 'primereact/progressspinner';
+import { ProgressBar } from 'primereact/progressbar';
+import { subscribeApiLoading } from './api/client';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { AppLayout } from './components/AppLayout';
 import { LoginPage } from './pages/LoginPage';
@@ -13,13 +14,50 @@ import { ExportsPage } from './pages/ExportsPage';
 import { SurveyPage } from './pages/SurveyPage';
 import { MasakPage } from './pages/MasakPage';
 
+const GlobalProgressBar: React.FC = () => {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = subscribeApiLoading((active) => {
+      if (active) {
+        if (!timer) {
+          timer = setTimeout(() => {
+            timer = null;
+            setVisible(true);
+          }, 120);
+        }
+      } else {
+        if (timer) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        setVisible(false);
+      }
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsubscribe();
+    };
+  }, []);
+
+  return (
+    <div className={`fms-top-progress${visible ? ' is-active' : ''}`} aria-hidden="true">
+      <div className="fms-top-progress-bar" />
+    </div>
+  );
+};
+
 const AppRoutes: React.FC = () => {
   const { user, loading } = useAuth();
 
   if (loading) {
     return (
-      <div className="min-h-screen flex align-items-center justify-content-center surface-ground">
-        <ProgressSpinner />
+      <div className="min-h-screen flex flex-column align-items-center justify-content-center surface-ground p-4">
+        <div className="w-full" style={{ maxWidth: '22rem' }}>
+          <div className="text-center text-sm text-600 mb-2">Yükleniyor...</div>
+          <ProgressBar mode="indeterminate" style={{ height: '4px' }} />
+        </div>
       </div>
     );
   }
@@ -47,6 +85,7 @@ const AppRoutes: React.FC = () => {
 
 export const App: React.FC = () => (
   <AuthProvider>
+    <GlobalProgressBar />
     <BrowserRouter>
       <AppRoutes />
     </BrowserRouter>

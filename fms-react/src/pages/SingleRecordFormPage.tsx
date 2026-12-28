@@ -4,7 +4,7 @@ import { Card } from 'primereact/card';
 import { Button } from 'primereact/button';
 import { Tag } from 'primereact/tag';
 import { Toast } from 'primereact/toast';
-import { ProgressSpinner } from 'primereact/progressspinner';
+import { ProgressBar } from 'primereact/progressbar';
 import { ApiClientError } from '../api/client';
 import { fmsApi } from '../api/endpoints';
 import type { FormDefinitionDto, FormFieldDto } from '../api/types';
@@ -145,8 +145,9 @@ export const SingleRecordFormPage: React.FC = () => {
 
       <Card>
         {loading ? (
-          <div className="flex justify-content-center p-5">
-            <ProgressSpinner style={{ width: '40px', height: '40px' }} />
+          <div className="py-4 px-2">
+            <div className="text-xs text-500 mb-2">Form yükleniyor...</div>
+            <ProgressBar mode="indeterminate" style={{ height: '4px' }} />
           </div>
         ) : (
           <form onSubmit={handleSave} className="flex flex-column gap-4">

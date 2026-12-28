@@ -424,6 +424,9 @@ public class FilterService extends CommonSrv {
         quickFilters = filtersCache.get(key);
         if (quickFilters == null) {
             quickFilters = FilterUtil.instance(mongoDbUtil, ogmCreatorIntr).createCurrentQuickFilters(formService.getMyForm(), loginController.getRoleMap(), loginController.getLoggedUserDetail(), tableFilterCurrent);
+            if (quickFilters != null) {
+                filtersCache.put(key, quickFilters);
+            }
         }
 
         for (MyField myField : quickFilters) {

@@ -417,3 +417,84 @@ body.dark .fms-thin-progressbar .ui-progressbar-label,
     color: #f8fafc !important;
     text-shadow: 0 0 2px rgba(0, 0, 0, 0.8) !important;
 }
+
+/* --------------------------------------------------------------------------
+   Global AJAX Blocking Overlay with Horizontal Progress Bar
+   -------------------------------------------------------------------------- */
+.fms-ajax-progress {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    background: rgba(15, 23, 42, 0.22);
+    backdrop-filter: blur(1.5px);
+    z-index: 99999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.16s ease, visibility 0.16s ease;
+}
+
+.fms-ajax-progress.is-active {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    cursor: wait;
+}
+
+.fms-ajax-progress-card {
+    width: 280px;
+    max-width: 86vw;
+    background: var(--surface-card, #ffffff);
+    color: var(--text-color, #1e293b);
+    border: 1px solid var(--surface-border, #e2e8f0);
+    border-radius: 10px;
+    padding: 16px 20px;
+    box-shadow: 0 14px 34px rgba(15, 23, 42, 0.18);
+}
+
+.fms-ajax-progress-label {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    text-align: center;
+    letter-spacing: 0.01em;
+}
+
+.fms-ajax-progress-track {
+    position: relative;
+    width: 100%;
+    height: 6px;
+    background: rgba(37, 99, 235, 0.15);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.fms-ajax-progress-bar {
+    position: absolute;
+    top: 0;
+    left: -40%;
+    width: 40%;
+    height: 100%;
+    background: linear-gradient(90deg, #2563eb 0%, #6366f1 55%, #38bdf8 100%);
+    border-radius: 999px;
+    animation: fms-indeterminate-bar 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes fms-indeterminate-bar {
+    0% {
+        left: -40%;
+        width: 35%;
+    }
+    50% {
+        left: 30%;
+        width: 50%;
+    }
+    100% {
+        left: 100%;
+        width: 25%;
+    }
+}

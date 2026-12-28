@@ -19,6 +19,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 //
@@ -104,7 +105,13 @@ public class MongoDbUtilImplKeepOpen implements MongoDbUtilIntr {
     private final MongoClient mongoClient;
     private final MongoClient mongoClientUser;
 
-    private final Map<String, Document> MAP_OF_RECORD = new HashMap<>();
+    private static final long COLLECTION_CACHE_TTL_MS = 60_000L;
+    private static final Map<String, CachedCollections> COLLECTION_NAMES_CACHE = new ConcurrentHashMap<>();
+
+    private record CachedCollections(Set<String> names, long expiresAt) {
+    }
+
+    private final Map<String, Document> MAP_OF_RECORD = new ConcurrentHashMap<>();
 
     public MongoDbUtilImplKeepOpen(String mongoAdminUser, String mongoAdminPswd,
                                    ServerAddress serverAddress) {
@@ -168,15 +175,22 @@ public class MongoDbUtilImplKeepOpen implements MongoDbUtilIntr {
 
     private static boolean isThereTable(MongoClient mongoClient, String db,
                                         String collectionName) {
-        boolean result = false;
+        if (db == null || collectionName == null) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        CachedCollections cached = COLLECTION_NAMES_CACHE.get(db);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.names().contains(collectionName);
+        }
+        Set<String> names = new HashSet<>();
         MongoIterable<String> collection = mongoClient.getDatabase(db).
                 listCollectionNames();
         for (String s : collection) {
-            if (s.equals(collectionName)) {
-                result = true;
-            }
+            names.add(s);
         }
-        return result;
+        COLLECTION_NAMES_CACHE.put(db, new CachedCollections(names, now + COLLECTION_CACHE_TTL_MS));
+        return names.contains(collectionName);
     }
 
     @Override
@@ -431,12 +445,10 @@ public class MongoDbUtilImplKeepOpen implements MongoDbUtilIntr {
 
         List<Map<String, Object>> listMaps = new ArrayList<>();
 
-        if (!isThereTable(mongoClient, myForm.getDb(), collectionName)) {
-            return listMaps;//Collections.emptyList();
+        if (myForm == null || myForm.getDb() == null || collectionName == null) {
+            return listMaps;
         }
 
-        Document returnObject = returnMap == null ? new Document() : new Document(
-                returnMap);
         Document searchObject = searchMap == null ? new Document() : new Document(
                 searchMap);
 
@@ -452,10 +464,72 @@ public class MongoDbUtilImplKeepOpen implements MongoDbUtilIntr {
         dbCursor.skip(skip).
                 limit(limit);
 
+        List<Document> rawDocs = new ArrayList<>();
         for (Document doc : dbCursor) {
+            rawDocs.add(doc);
+        }
+
+        prefetchManualDbRefs(myForm, rawDocs);
+
+        for (Document doc : rawDocs) {
             listMaps.add(wrapIt(myForm, doc));
         }
         return listMaps;
+    }
+
+    /**
+     * Batch-prefetches all referenced FK {@link ObjectId} documents for a page of rows
+     * using one {@code $in} query per target {@code (db, collection)}, eliminating
+     * N+1 {@code findOne} round-trips during table rendering.
+     */
+    private void prefetchManualDbRefs(FmsForm myForm, List<Document> rawDocs) {
+        if (rawDocs.isEmpty()) {
+            return;
+        }
+        Map<String, Set<ObjectId>> missingByTarget = new HashMap<>();
+        for (Document doc : rawDocs) {
+            for (String key : doc.keySet()) {
+                Object val = doc.get(key);
+                if (!(val instanceof ObjectId id) || MONGO_ID.equals(key)) {
+                    continue;
+                }
+                MyField field = myForm.getField(key);
+                if (field == null) {
+                    continue;
+                }
+                FmsFieldItems itemsDbo = field.getItemsAsMyItems();
+                if (itemsDbo == null || itemsDbo.getTable() == null) {
+                    continue;
+                }
+                String targetDb = itemsDbo.getDb() == null ? myForm.getDb() : itemsDbo.getDb();
+                String targetCol = itemsDbo.getTable();
+                String cacheKey = createCacheKey(targetDb, targetCol, id);
+                if (!MAP_OF_RECORD.containsKey(cacheKey)) {
+                    missingByTarget
+                            .computeIfAbsent(targetDb + "\0" + targetCol, k -> new HashSet<>())
+                            .add(id);
+                }
+            }
+        }
+        for (Map.Entry<String, Set<ObjectId>> entry : missingByTarget.entrySet()) {
+            String[] parts = entry.getKey().split("\0", 2);
+            String targetDb = parts[0];
+            String targetCol = parts[1];
+            Set<ObjectId> ids = entry.getValue();
+            if (ids.isEmpty()) {
+                continue;
+            }
+            FindIterable<Document> cursor = mongoClient
+                    .getDatabase(targetDb)
+                    .getCollection(targetCol)
+                    .find(Filters.in(MONGO_ID, ids));
+            for (Document refDoc : cursor) {
+                Object idObj = refDoc.get(MONGO_ID);
+                if (idObj instanceof ObjectId refId) {
+                    MAP_OF_RECORD.put(createCacheKey(targetDb, targetCol, refId), refDoc);
+                }
+            }
+        }
     }
 
     public DocumentRecursive wrapIt(FmsForm myForm, Document dBObject) throws
@@ -1608,7 +1682,9 @@ public class MongoDbUtilImplKeepOpen implements MongoDbUtilIntr {
 
         if (doc == null) {
             doc = findOne(db, collectionName, Filters.eq("_id", id));
-            MAP_OF_RECORD.put(cacheKey, doc);
+            if (doc != null) {
+                MAP_OF_RECORD.put(cacheKey, doc);
+            }
         }
 
         return doc;

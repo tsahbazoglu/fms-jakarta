@@ -31,14 +31,46 @@ function openAnotherPopup() {
     return false;
 }
 
+var _fmsAjaxCount = 0;
+var _fmsAjaxTimer = null;
+
+function fmsAjaxStart() {
+    _fmsAjaxCount++;
+    if (_fmsAjaxTimer) {
+        return;
+    }
+    _fmsAjaxTimer = setTimeout(function () {
+        _fmsAjaxTimer = null;
+        if (_fmsAjaxCount > 0) {
+            var el = document.getElementById('fms-ajax-progress');
+            if (el) {
+                el.classList.add('is-active');
+            }
+        }
+    }, 120);
+}
+
+function fmsAjaxStop() {
+    _fmsAjaxCount = Math.max(0, _fmsAjaxCount - 1);
+    if (_fmsAjaxCount === 0) {
+        if (_fmsAjaxTimer) {
+            clearTimeout(_fmsAjaxTimer);
+            _fmsAjaxTimer = null;
+        }
+        var el = document.getElementById('fms-ajax-progress');
+        if (el) {
+            el.classList.remove('is-active');
+        }
+    }
+}
+
 (function () {
     function bindAuthAjaxErrorHandler() {
         if (window.jQuery) {
             window.jQuery(document).on('pfAjaxError', function (event, xhr) {
                 try {
-                    if (window.PF && PF('statusDialog')) {
-                        PF('statusDialog').hide();
-                    }
+                    _fmsAjaxCount = 0;
+                    fmsAjaxStop();
                 } catch (e) {}
                 if (xhr && xhr.responseText && xhr.responseText.indexOf('id_page_title') !== -1) {
                     window.location.reload();

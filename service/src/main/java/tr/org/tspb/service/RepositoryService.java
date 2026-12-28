@@ -125,7 +125,11 @@ public class RepositoryService implements Serializable {
     @Inject
     protected DlgCtrl dialogController;
 
-    private final Map<String, FmsForm> cacheMyFormLarge = new HashMap<>();
+    private static final long FORM_LARGE_CACHE_TTL_MS = 60_000L;
+    private final Map<String, CachedFormLarge> cacheMyFormLarge = new HashMap<>();
+
+    private record CachedFormLarge(FmsForm form, long expiresAt) {
+    }
 
     private static final Pattern FMS_CRUD_PATTERN = ProjectConstants.pattern_fms_crud;
 
@@ -1266,14 +1270,18 @@ public class RepositoryService implements Serializable {
         String cacheKey = org.apache.commons.codec.digest.DigestUtils.sha256Hex(
                 sb.toString());
 
-        FmsForm myForm = cacheMyFormLarge.get(cacheKey);
+        long now = System.currentTimeMillis();
+        CachedFormLarge cached = cacheMyFormLarge.get(cacheKey);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.form();
+        }
 
-        if (myForm == null) {
-            myForm = ogmCreator.getMyFormXsmall(myProject,
-                    new Document(FORM_KEY, formKey),
-                    loginController.getRoleMap(), loginController.
-                            getLoggedUserDetail());
-            cacheMyFormLarge.put(cacheKey, myForm);
+        FmsForm myForm = ogmCreator.getMyFormXsmall(myProject,
+                new Document(FORM_KEY, formKey),
+                loginController.getRoleMap(), loginController.
+                        getLoggedUserDetail());
+        if (myForm != null) {
+            cacheMyFormLarge.put(cacheKey, new CachedFormLarge(myForm, now + FORM_LARGE_CACHE_TTL_MS));
         }
 
         return myForm;
@@ -1291,15 +1299,19 @@ public class RepositoryService implements Serializable {
     public FmsForm getMyFormLarge(MyProject myProject, String formKey)
             throws NullNotExpectedException, MongoOrmFailedException {
 
-        FmsForm myForm = cacheMyFormLarge.get(formKey);
-        if (myForm == null) {
-            myForm = ogmCreator.getMyFormLarge(myProject,
-                    myProject.getConfigTable(),
-                    new Document(FORM_KEY, formKey),
-                    new Document(),
-                    loginController.getRoleMap(),
-                    loginController.getLoggedUserDetail());
-            cacheMyFormLarge.put(formKey, myForm);
+        long now = System.currentTimeMillis();
+        CachedFormLarge cached = cacheMyFormLarge.get(formKey);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.form();
+        }
+        FmsForm myForm = ogmCreator.getMyFormLarge(myProject,
+                myProject.getConfigTable(),
+                new Document(FORM_KEY, formKey),
+                new Document(),
+                loginController.getRoleMap(),
+                loginController.getLoggedUserDetail());
+        if (myForm != null) {
+            cacheMyFormLarge.put(formKey, new CachedFormLarge(myForm, now + FORM_LARGE_CACHE_TTL_MS));
         }
         return myForm;
     }
@@ -1336,16 +1348,21 @@ public class RepositoryService implements Serializable {
         String cacheKey = org.apache.commons.codec.digest.DigestUtils.sha256Hex(
                 sb.toString());
 
-        //MyForm myForm = cacheMyFormLarge.get(cacheKey);
-        //   if (myForm == null) {
+        long now = System.currentTimeMillis();
+        CachedFormLarge cached = cacheMyFormLarge.get(cacheKey);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.form();
+        }
+
         FmsForm myForm = ogmCreator.getMyFormLarge(myProject,
                 myProject.getConfigTable(),
                 new Document(FORM_KEY, formKey),
                 filterService.getBaseFilterCurrent(),
                 loginController.getRoleMap(),
                 loginController.getLoggedUserDetail());
-        // cacheMyFormLarge.put(cacheKey, myForm);
-        // }
+        if (myForm != null) {
+            cacheMyFormLarge.put(cacheKey, new CachedFormLarge(myForm, now + FORM_LARGE_CACHE_TTL_MS));
+        }
         return myForm;
     }
 

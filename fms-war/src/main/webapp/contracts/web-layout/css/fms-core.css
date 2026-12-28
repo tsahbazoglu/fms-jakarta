@@ -74,4 +74,49 @@ table.uploadedFiles td{
 }
 table.uploadedFiles td h{
     font-weight: bold;
-} 
+}
+
+.fms-ajax-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 3px;
+    background: rgba(37, 99, 235, 0.14);
+    z-index: 99999;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+}
+
+.fms-ajax-progress.is-active {
+    opacity: 1;
+}
+
+.fms-ajax-progress-bar {
+    position: absolute;
+    top: 0;
+    left: -40%;
+    width: 40%;
+    height: 100%;
+    background: linear-gradient(90deg, #2563eb 0%, #6366f1 55%, #38bdf8 100%);
+    border-radius: 0 2px 2px 0;
+    animation: fms-indeterminate-bar 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes fms-indeterminate-bar {
+    0% {
+        left: -40%;
+        width: 35%;
+    }
+    50% {
+        left: 30%;
+        width: 50%;
+    }
+    100% {
+        left: 100%;
+        width: 25%;
+    }
+}
+

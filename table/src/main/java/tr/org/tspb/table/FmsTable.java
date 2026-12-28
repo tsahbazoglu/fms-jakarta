@@ -288,7 +288,12 @@ public abstract class FmsTable extends FmsTableView {
     }
 
     public void refreshUploadedFileListAll() {
-        this.fileListAll = repositoryService.findGridFsFileList(formService.getMyForm());
+        FmsForm currentForm = formService.getMyForm();
+        if (currentForm == null || !currentForm.isHasAttachedFiles()) {
+            this.fileListAll = new ArrayList<>();
+            return;
+        }
+        this.fileListAll = repositoryService.findGridFsFileList(currentForm);
     }
 
     public void resetMyObject() {

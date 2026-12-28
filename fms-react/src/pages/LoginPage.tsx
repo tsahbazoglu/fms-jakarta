@@ -2,7 +2,7 @@ import React from 'react';
 import { Card } from 'primereact/card';
 import { Button } from 'primereact/button';
 import { Message } from 'primereact/message';
-import { ProgressSpinner } from 'primereact/progressspinner';
+import { ProgressBar } from 'primereact/progressbar';
 import { useAuth } from '../context/AuthContext';
 
 export const LoginPage: React.FC = () => {
@@ -19,7 +19,7 @@ export const LoginPage: React.FC = () => {
         {error && <Message severity="error" text={error} className="w-full mb-3" />}
 
         <div className="flex flex-column align-items-center gap-3">
-          <ProgressSpinner style={{ width: '40px', height: '40px' }} />
+          <ProgressBar mode="indeterminate" style={{ height: '4px', width: '100%' }} />
           <Button
             label="dadhawk-auth ile Giriş Yap"
             icon="pi pi-sign-in"

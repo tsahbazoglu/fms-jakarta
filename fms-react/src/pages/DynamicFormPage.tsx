@@ -6,6 +6,7 @@ import { Column } from 'primereact/column';
 import { Button } from 'primereact/button';
 import { Dialog } from 'primereact/dialog';
 import { InputText } from 'primereact/inputtext';
+import { ProgressBar } from 'primereact/progressbar';
 import { Tag } from 'primereact/tag';
 import { Toast } from 'primereact/toast';
 import { ApiClientError } from '../api/client';
@@ -212,6 +213,13 @@ export const DynamicFormPage: React.FC = () => {
           </span>
         </div>
 
+        {loading && (
+          <div className="mb-2">
+            <div className="text-xs font-medium text-primary mb-1">Veriler yükleniyor, lütfen bekleyiniz...</div>
+            <ProgressBar mode="indeterminate" style={{ height: '5px' }} />
+          </div>
+        )}
+
         <DataTable
           value={displayedRecords}
           lazy
@@ -220,7 +228,11 @@ export const DynamicFormPage: React.FC = () => {
           rows={rows}
           rowsPerPageOptions={[10, 20, 50]}
           totalRecords={totalRecords}
-          loading={loading}
+          style={{
+            opacity: loading ? 0.5 : 1,
+            pointerEvents: loading ? 'none' : 'auto',
+            transition: 'opacity 0.15s ease',
+          }}
           size="small"
           stripedRows
           emptyMessage="Bu formda henüz kayıt bulunmuyor."

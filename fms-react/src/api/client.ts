@@ -3,6 +3,22 @@ import type { ApiErrorResponse } from './types';
 const TOKEN_STORAGE_KEY = 'fms_bearer_token';
 const DEFAULT_ERROR_MESSAGE = 'İşlem sırasında bir hata oluştu.';
 
+let activeRequests = 0;
+const loadingListeners = new Set<(active: boolean) => void>();
+
+function notifyLoadingListeners(): void {
+  const isActive = activeRequests > 0;
+  loadingListeners.forEach((fn) => fn(isActive));
+}
+
+export function subscribeApiLoading(listener: (active: boolean) => void): () => void {
+  loadingListeners.add(listener);
+  listener(activeRequests > 0);
+  return () => {
+    loadingListeners.delete(listener);
+  };
+}
+
 export class ApiClientError extends Error {
   readonly status: number;
   readonly errorCode: string;
@@ -52,41 +68,49 @@ export async function apiRequest<T>(
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const response = await fetch(path, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  activeRequests++;
+  notifyLoadingListeners();
 
-  if (!response.ok) {
-    let errorCode = 'http_error';
-    let userMessage = DEFAULT_ERROR_MESSAGE;
-    try {
-      const payload = (await response.json()) as Partial<ApiErrorResponse>;
-      if (payload.error) {
-        errorCode = payload.error;
+  try {
+    const response = await fetch(path, {
+      ...options,
+      headers,
+      credentials: 'include',
+    });
+
+    if (!response.ok) {
+      let errorCode = 'http_error';
+      let userMessage = DEFAULT_ERROR_MESSAGE;
+      try {
+        const payload = (await response.json()) as Partial<ApiErrorResponse>;
+        if (payload.error) {
+          errorCode = payload.error;
+        }
+        if (payload.message) {
+          userMessage = payload.message;
+        }
+      } catch {
+        if (response.status === 401) {
+          errorCode = 'unauthorized';
+          userMessage = 'Kimlik doğrulama gerekli.';
+        } else if (response.status === 403) {
+          errorCode = 'forbidden';
+          userMessage = 'Bu işlem için yetkiniz bulunmamaktadır.';
+        } else if (response.status === 404) {
+          errorCode = 'not_found';
+          userMessage = 'İstenen kaynak bulunamadı.';
+        }
       }
-      if (payload.message) {
-        userMessage = payload.message;
-      }
-    } catch {
-      if (response.status === 401) {
-        errorCode = 'unauthorized';
-        userMessage = 'Kimlik doğrulama gerekli.';
-      } else if (response.status === 403) {
-        errorCode = 'forbidden';
-        userMessage = 'Bu işlem için yetkiniz bulunmamaktadır.';
-      } else if (response.status === 404) {
-        errorCode = 'not_found';
-        userMessage = 'İstenen kaynak bulunamadı.';
-      }
+      throw new ApiClientError(response.status, errorCode, userMessage);
     }
-    throw new ApiClientError(response.status, errorCode, userMessage);
-  }
 
-  if (response.status === 204) {
-    return undefined as T;
-  }
+    if (response.status === 204) {
+      return undefined as T;
+    }
 
-  return (await response.json()) as T;
+    return (await response.json()) as T;
+  } finally {
+    activeRequests = Math.max(0, activeRequests - 1);
+    notifyLoadingListeners();
+  }
 }
