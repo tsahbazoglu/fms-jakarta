@@ -23,6 +23,7 @@ import tr.org.tspb.service.FieldLookupService;
 import tr.org.tspb.service.MasakRiskService;
 import tr.org.tspb.service.PivotDataService;
 import tr.org.tspb.service.RecordVersionService;
+import tr.org.tspb.service.TableQueryService;
 import tr.org.tspb.service.WorkflowService;
 import tr.org.tspb.util.tools.ApiPathPrinter;
 import tr.org.tspb.web.service.BrandingService;
@@ -67,6 +68,7 @@ public class ApiArchitectureContractTest {
             MasakRiskService.class,
             PivotDataService.class,
             RecordVersionService.class,
+            TableQueryService.class,
             WorkflowService.class
     );
 

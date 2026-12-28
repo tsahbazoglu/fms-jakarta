@@ -1,21 +1,21 @@
 package tr.org.tspb.table;
 
-import tr.org.tspb.datamodel.gui.FmsTableDataModel;
-import tr.org.tspb.common.qualifier.ViewerController;
-import java.util.*;
 import jakarta.faces.event.AjaxBehaviorEvent;
-import tr.org.tspb.util.stereotype.MyController;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
 import tr.org.tspb.common.qualifier.MyQualifier;
-import static tr.org.tspb.constants.ProjectConstants.CALCULATE;
-import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
-import static tr.org.tspb.constants.ProjectConstants.PERIOD;
-import static tr.org.tspb.constants.ProjectConstants.SHARE_AMOUNT;
-import static tr.org.tspb.constants.ProjectConstants.STYLE;
+import tr.org.tspb.common.qualifier.ViewerController;
+import tr.org.tspb.constants.exceptions.NullNotExpectedException;
 import tr.org.tspb.converter.base.MapConverter;
 import tr.org.tspb.datamodel.dao.FmsForm;
-import tr.org.tspb.constants.exceptions.NullNotExpectedException;
+import tr.org.tspb.datamodel.gui.FmsTableDataModel;
+import tr.org.tspb.service.TableQueryService;
+import tr.org.tspb.util.stereotype.MyController;
 
 /**
+ * Thin JSF managed bean bridge for read/search 2D table views.
+ * Exposes only public UI methods and delegates all query/business logic to {@link TableQueryService}.
  *
  * @author Telman Şahbazoğlu
  */
@@ -31,28 +31,22 @@ public class TwoDimViewCtrl extends FmsTableView {
     private Map retrievedObject;
 
     public void valueChangeListenerTableSearch(AjaxBehaviorEvent event) {
-        search();
+        actionSearchObject();
     }
 
     public String actionSearchObject() {
-        search();
+        try {
+            filterService.createTableFilterHistory(formService.getMyForm());
+            ((FmsTableDataModel) getData()).initRowCount(findDataCount());
+        } catch (NullNotExpectedException ignored) {
+            // No-op when form/filter is not yet initialized
+        }
         return null;
     }
 
     public String resetFilter() {
-        filterService.getTableFilterHistory().
-                clear();
-        search();
-        return null;
-    }
-
-    private void search() {
-        try {
-            filterService.createTableFilterHistory(formService.getMyForm());
-            ((FmsTableDataModel) getData()).initRowCount(findDataCount());
-        } catch (NullNotExpectedException ex) {
-
-        }
+        filterService.getTableFilterHistory().clear();
+        return actionSearchObject();
     }
 
     public MapConverter getMyMapConverter() {
@@ -70,21 +64,6 @@ public class TwoDimViewCtrl extends FmsTableView {
         this.retrievedObject = retrievedObject;
     }
 
-    /**
-     * axises: data,structure,data, ....
-     * <pre>
-     * ---------------------
-     * |v1,..|v2,..|   |   |
-     * ---------------------
-     * |v1,..|v2,..|   |   |
-     * ---------------------
-     * |v1,..|v2,..|   |   |
-     * ---------------------
-     * </pre> <ul> <li>lisp approach for mine would be <li>for(loop) AXISes if
-     * data put(data.field,data.value) else if structure
-     * put(structure.field,sumCellValue(v1,...)) <li>new record check = not
-     * exist data.field on the map should create new record map. </ul>
-     */
     public String getAssignToFormFieldQuery() {
         return assignToFormFieldQuery;
     }
@@ -109,16 +88,10 @@ public class TwoDimViewCtrl extends FmsTableView {
         this.assignToFieldQuery = assignToFieldQuery;
     }
 
-    /**
-     * @return the editmode
-     */
     public boolean isEditmode() {
         return editmode;
     }
 
-    /**
-     * @param editmode the editmode to set
-     */
     public void setEditmode(boolean editmode) {
         this.editmode = editmode;
     }
@@ -126,80 +99,22 @@ public class TwoDimViewCtrl extends FmsTableView {
     @Override
     public List<Map> findLazyData(int startRow, int maxResults, Map sortMap)
             throws NullNotExpectedException {
-
-        FmsForm myForm = formService.getMyForm();
-        if (myForm == null || myForm.getKey() == null) {
-            return Collections.emptyList();
-        }
-
-        if (sortMap == null) {
-            if (myForm.getDefaultSortField() != null) {
-                // we use LinkedHasMap to preserve an original Map key order
-                sortMap = new HashMap();
-                sortMap = new LinkedHashMap(myForm.getDefaultSortField());
-            }
-        }
-
-        List<Map> list = mongoDbUtil.find(formService.getMyForm(),
-                myForm.getTable(), filterService.getTableFilterHistory(), null,
-                startRow, maxResults,
-                sortMap,
-                null);
-
-        // FIXME : Generalize it : Ortaklık Yapısı
-        if ("OY".equals(formService.getMyForm().
-                getForm())) {
-            double sum = 0D;
-            for (Map<String, Object> map : list) {
-                Object obj = map.get(SHARE_AMOUNT);
-                if (obj instanceof Number) {
-                    sum += ((Number) obj).doubleValue();
-                }
-            }
-            for (Map<String, Object> map : list) {
-                Object obj = map.get(SHARE_AMOUNT);
-                if (obj instanceof String) {
-                    obj = 0D;
-                }
-                if (obj != null && sum != 0D) {
-                    map.put("sharePercent",
-                            100 * ((Number) obj).doubleValue() / sum);
-                }
-            }
-
-            Map<String, Object> calculcateSum = new HashMap<>();
-            calculcateSum.put(MONGO_ID, "dummy_sum_id");
-            calculcateSum.put(formService.getMyForm().
-                    getLoginFkField(), "");
-            calculcateSum.put(PERIOD, "");
-            calculcateSum.put("partnerNameTitle", "Toplam");
-            calculcateSum.put(SHARE_AMOUNT, sum);
-            calculcateSum.put("sharePercent", 100);
-            calculcateSum.put(CALCULATE, true);
-            calculcateSum.put(STYLE, "background:paleGreen;text-align:right");
-            list.add(calculcateSum);
-        }
-
-        return list;
-
+        return tableQueryService.findLazyData(
+                formService.getMyForm(),
+                filterService.getTableFilterHistory(),
+                startRow,
+                maxResults,
+                sortMap);
     }
 
     @Override
     public int findDataCount() throws NullNotExpectedException {
-        if (!loginController.isUserInRole(formService.getMyForm().
-                getMyProject().
-                getAdminAndViewerRole())) {
-            if (formService.getMyForm().
-                    getLoginFkField() == null) {
-                throw new NullNotExpectedException(
-                        "login foreign key had not been set");
-            }
-        }
-        return (int) mongoDbUtil
-                .count(formService.getMyForm().
-                        getDb(), formService.getMyForm().
-                                getTable(), filterService.
-                                getTableFilterHistory());
+        FmsForm myForm = formService.getMyForm();
+        boolean isAdminOrViewer = loginController.isUserInRole(
+                myForm.getMyProject().getAdminAndViewerRole());
+        return tableQueryService.findDataCount(
+                myForm,
+                filterService.getTableFilterHistory(),
+                isAdminOrViewer);
     }
-
 }
