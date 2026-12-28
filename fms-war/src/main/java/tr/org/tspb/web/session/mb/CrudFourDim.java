@@ -1,22 +1,33 @@
 package tr.org.tspb.web.session.mb;
 
-import tr.org.tspb.common.services.LoginController;
-import tr.org.tspb.common.qualifier.ViewerController;
-import tr.org.tspb.common.qualifier.MyQualifier;
+import static tr.org.tspb.constants.ProjectConstants.*;
+
+import jakarta.faces.application.FacesMessage;
+import jakarta.faces.context.FacesContext;
+import jakarta.faces.model.SelectItem;
+import jakarta.inject.Inject;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import jakarta.faces.model.SelectItem;
-import jakarta.inject.Inject;
-import tr.org.tspb.util.stereotype.MyController;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tr.org.tspb.common.qualifier.MyLoginQualifier;
-import tr.org.tspb.service.RepositoryService;
-import static tr.org.tspb.constants.ProjectConstants.*;
+import tr.org.tspb.common.qualifier.MyQualifier;
+import tr.org.tspb.common.qualifier.ViewerController;
+import tr.org.tspb.common.services.LoginController;
+import tr.org.tspb.util.stereotype.MyController;
+import tr.org.tspb.web.api.ApiException;
+import tr.org.tspb.web.api.v1.dto.SurveyDefinitionDto;
+import tr.org.tspb.web.api.v1.dto.SurveyQuestionDto;
+import tr.org.tspb.web.context.ApiUserContext;
+import tr.org.tspb.web.service.SurveyService;
 
 /**
+ * Thin JSF bridge bean delegating {@code anket_masak} survey loading and saving
+ * to {@link SurveyService}.
  *
  * @author Telman Şahbazoğlu
  */
@@ -24,99 +35,95 @@ import static tr.org.tspb.constants.ProjectConstants.*;
 @MyQualifier(myEnum = ViewerController.crudFourDim)
 public class CrudFourDim implements Serializable {
 
+    private static final long serialVersionUID = 1L;
+    private static final Logger LOGGER = LoggerFactory.getLogger(CrudFourDim.class);
+
+    public static final String MB_REFR = "#{crud4dMB}";
+
     @Inject
-    private RepositoryService repositoryService;
+    private SurveyService surveyService;
+
+    @Inject
+    private ApiUserContext userContext;
 
     @Inject
     @MyLoginQualifier
     private LoginController loginController;
 
-    private final static String DEFAULT_LOGIN_FK_FILED_NAME = "member";
-    public static final String MB_REFR = "#{crud4dMB}";
-    private List<String> selectedFormFieldKeySetAsList;
-    private Map<String, Map<String, Object>> componentMap;
-    private Map<String, Object> record;
+    private List<String> selectedFormFieldKeySetAsList = new ArrayList<>();
+    private Map<String, Map<String, Object>> componentMap = new HashMap<>();
+    private Map<String, Object> record = new HashMap<>();
 
     public Map<String, Map<String, Object>> getComponentMap() {
         return Collections.unmodifiableMap(componentMap);
     }
 
     public String save() {
-        Map searchMap = new HashMap<String, Object>();
-        searchMap.put(DEFAULT_LOGIN_FK_FILED_NAME, loginController.getLoggedUserDetail().getUsername());
-        repositoryService.updateMany("anketdb", "anket_masak", searchMap, record, true);
+        try {
+            String username = resolveUsername();
+            Map<String, Object> saved = surveyService.saveAnswers(SurveyService.DEFAULT_SURVEY_KEY, username, record);
+            this.record = new HashMap<>(saved);
+            addFacesMessage(FacesMessage.SEVERITY_INFO, "Kayıt başarıyla tamamlandı.");
+        } catch (ApiException ex) {
+            addFacesMessage(FacesMessage.SEVERITY_ERROR, ex.getMessage());
+        } catch (Exception ex) {
+            LOGGER.error("Unexpected error while saving survey answers", ex);
+            addFacesMessage(FacesMessage.SEVERITY_ERROR, "Kaydetme işlemi sırasında bir hata oluştu.");
+        }
         return null;
     }
 
     public String draw() {
-        Map<String, Object> searchMap = new HashMap();
-        searchMap.put(DEFAULT_LOGIN_FK_FILED_NAME, loginController.getLoggedUserDetail().getUsername());
+        try {
+            String username = resolveUsername();
+            SurveyDefinitionDto survey = surveyService.getSurvey(SurveyService.DEFAULT_SURVEY_KEY, username);
 
-        Map localRecord = repositoryService.one("anketdb", "anket_masak", searchMap);
+            this.record = survey.getAnswers() != null ? new HashMap<>(survey.getAnswers()) : new HashMap<>();
+            this.componentMap = new HashMap<>();
+            this.selectedFormFieldKeySetAsList = new ArrayList<>();
 
-        if (localRecord == null) {
-            record = new HashMap<>();
-        } else {
-            record = localRecord;
-        }
-
-        Map<String, Object> searchMap1 = new HashMap();
-        searchMap1.put(FORM_KEY, "anket_masak");
-
-        Map<String, Object> dbo = repositoryService.one(CONFIG_DB, "graphanket", searchMap1);
-
-        List items = (List) (((Map) ((Map) dbo.get(FORMFIELDS)).get("question")).get(ITEMS));
-
-        componentMap = new HashMap<>();
-        selectedFormFieldKeySetAsList = new ArrayList<>();
-
-        for (Object field : items) {
-
-            Map<String, Object> map = new HashMap<>();
-
-            String code = (String) ((Map) field).get(CODE);
-            String name = ((Map) field).get(NAME).toString();
-            String componentType = ((Map) field).get(COMPONENTTYPE).toString();
-            String style = (String) ((Map) field).get(STYLE);
-
-            if ("selectOneMenu".equals(componentType)) {
-                List<SelectItem> selectItems = new ArrayList<>();
-                Object values = ((Map) field).get(VALUES);
-
-                if (values instanceof List) {
-                    for (Object i : (Iterable<? extends Object>) values) {
-                        selectItems.add(new SelectItem(i));
+            if (survey.getQuestions() != null) {
+                for (SurveyQuestionDto q : survey.getQuestions()) {
+                    Map<String, Object> map = new HashMap<>();
+                    if ("selectOneMenu".equals(q.getComponentType()) && q.getOptions() != null) {
+                        List<SelectItem> selectItems = new ArrayList<>();
+                        for (Object opt : q.getOptions()) {
+                            selectItems.add(new SelectItem(opt));
+                        }
+                        map.put(ITEMS, selectItems);
                     }
-                } else if (values instanceof Map) {
-
-                    String db = (String) ((Map) values).get(FORM_DB);
-                    String coll = (String) ((Map) values).get(COLLECTION);
-
-                    Map query = new HashMap();
-                    query.putAll((Map) ((Map) values).get(QUERY));
-
-                    List<Map> cursor = repositoryService.list(db, coll, query);
-
-                    for (Map next : cursor) {
-                        selectItems.add(new SelectItem(next.get(NAME).toString()));
-                    }
+                    selectedFormFieldKeySetAsList.add(q.getCode());
+                    map.put(LABEL, q.getLabel());
+                    map.put(RENDERED, q.isRendered());
+                    map.put(COMPONENTTYPE, q.getComponentType());
+                    map.put(STYLE, q.getStyle());
+                    componentMap.put(q.getCode(), map);
                 }
-
-                map.put(ITEMS, selectItems);
             }
-
-            selectedFormFieldKeySetAsList.add(code);
-
-            map.put(LABEL, name);
-            map.put(RENDERED, true);
-            map.put(COMPONENTTYPE, componentType);
-            map.put(STYLE, style);
-
-            componentMap.put(code, map);
+        } catch (ApiException ex) {
+            addFacesMessage(FacesMessage.SEVERITY_ERROR, ex.getMessage());
+        } catch (Exception ex) {
+            LOGGER.error("Unexpected error while loading survey", ex);
+            addFacesMessage(FacesMessage.SEVERITY_ERROR, "Anket bilgileri yüklenirken bir hata oluştu.");
         }
-
         return null;
+    }
 
+    private String resolveUsername() {
+        if (userContext != null && userContext.isAuthenticated()) {
+            return userContext.getUsername();
+        }
+        if (loginController != null && loginController.getLoggedUserDetail() != null) {
+            return loginController.getLoggedUserDetail().getUsername();
+        }
+        return null;
+    }
+
+    private void addFacesMessage(FacesMessage.Severity severity, String summary) {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc != null) {
+            fc.addMessage(null, new FacesMessage(severity, summary, null));
+        }
     }
 
     public Map<String, Object> getRecord() {
@@ -134,5 +141,4 @@ public class CrudFourDim implements Serializable {
     public void setSelectedFormFieldKeySetAsList(List<String> selectedFormFieldKeySetAsList) {
         this.selectedFormFieldKeySetAsList = selectedFormFieldKeySetAsList;
     }
-
 }
