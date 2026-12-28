@@ -123,3 +123,13 @@ export interface LdapUserCreatePayload {
   password?: string;
   roles?: string[];
 }
+
+export interface PivotMatrixResponse {
+  formKey: string;
+  xFields: string[];
+  yFields: string[];
+  zFields: string[];
+  measureFields: string[];
+  totalCells: number;
+  cells: Record<string, unknown>[];
+}

@@ -9,6 +9,7 @@ import type {
   LdapUserDto,
   NavigationModuleDto,
   PagedRecordsDto,
+  PivotMatrixResponse,
   UserContextDto,
   UserPreferencesDto,
 } from './types';
@@ -172,6 +173,34 @@ export const fmsApi = {
       {
         method: 'POST',
         body: JSON.stringify({ newPassword: newPassword || null }),
+      }
+    ),
+
+  // Pivot Matrix
+  queryPivotMatrix: (
+    projectKey: string,
+    formKey: string,
+    zFilter?: Record<string, unknown>
+  ) =>
+    apiRequest<PivotMatrixResponse>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/pivot/query`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ zFilter: zFilter || {} }),
+      }
+    ),
+
+  savePivotCells: (
+    projectKey: string,
+    formKey: string,
+    zFilter: Record<string, unknown>,
+    cells: Record<string, unknown>[]
+  ) =>
+    apiRequest<{ status: string; savedCount: number }>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/pivot/cells`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ zFilter, cells }),
       }
     ),
 };

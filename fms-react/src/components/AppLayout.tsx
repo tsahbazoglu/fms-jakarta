@@ -37,12 +37,19 @@ export const AppLayout: React.FC = () => {
     }
 
     for (const mod of modules) {
-      const children: MenuItem[] = (mod.forms || []).map((f) => ({
-        label: f.title || f.name || f.key,
-        icon: 'pi pi-table',
-        command: () =>
-          navigate(`/forms/${encodeURIComponent(f.projectKey || mod.key)}/${encodeURIComponent(f.key)}`),
-      }));
+      const children: MenuItem[] = (mod.forms || []).map((f) => {
+        const isPivot =
+          f.dimension?.toLowerCase() === '3d' ||
+          f.dimension?.toLowerCase() === 'nd' ||
+          f.dimension?.toLowerCase() === 'pivot';
+        const prefix = isPivot ? '/pivot' : '/forms';
+        return {
+          label: f.title || f.name || f.key,
+          icon: isPivot ? 'pi pi-th-large' : 'pi pi-table',
+          command: () =>
+            navigate(`${prefix}/${encodeURIComponent(f.projectKey || mod.key)}/${encodeURIComponent(f.key)}`),
+        };
+      });
       items.push({
         label: mod.title || mod.name || mod.key,
         icon: 'pi pi-folder',

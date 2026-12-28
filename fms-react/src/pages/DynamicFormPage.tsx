@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { Card } from 'primereact/card';
 import { DataTable } from 'primereact/datatable';
 import { Column } from 'primereact/column';
@@ -15,6 +15,7 @@ import { RecordDetailDrawer } from '../components/RecordDetailDrawer';
 
 export const DynamicFormPage: React.FC = () => {
   const { projectKey = '', formKey = '' } = useParams();
+  const navigate = useNavigate();
   const toast = useRef<Toast>(null);
 
   const [metadata, setMetadata] = useState<FormDefinitionDto | null>(null);
@@ -120,14 +121,26 @@ export const DynamicFormPage: React.FC = () => {
           <Button label="Yeni Kayıt" icon="pi pi-plus" size="small" onClick={openNew} />
         }
         end={
-          <Button
-            label="Yenile"
-            icon="pi pi-refresh"
-            severity="secondary"
-            outlined
-            size="small"
-            onClick={() => void loadData(page, rows)}
-          />
+          <div className="flex gap-2">
+            <Button
+              label="Pivot Görünümü"
+              icon="pi pi-th-large"
+              severity="secondary"
+              outlined
+              size="small"
+              onClick={() =>
+                navigate(`/pivot/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}`)
+              }
+            />
+            <Button
+              label="Yenile"
+              icon="pi pi-refresh"
+              severity="secondary"
+              outlined
+              size="small"
+              onClick={() => void loadData(page, rows)}
+            />
+          </div>
         }
       />
 
