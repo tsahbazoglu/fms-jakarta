@@ -47,6 +47,8 @@ import tr.org.tspb.util.tools.DocumentRecursive;
 import tr.org.tspb.datamodel.uys.freedesign.MyLicense;
 import tr.org.tspb.datamodel.uys.freedesign.MyRecord;
 import tr.org.tspb.outsider.intr.EsignDoor;
+import tr.org.tspb.web.api.ApiException;
+import tr.org.tspb.web.service.FreeDesignService;
 
 /**
  *
@@ -74,6 +76,9 @@ public class FreeDesigner implements Serializable {
 
     @Inject
     private BaseService baseService;
+
+    @Inject
+    private FreeDesignService freeDesignService;
 
     private MyBaseRecord searchLoginMemberID;
 
@@ -354,10 +359,15 @@ public class FreeDesigner implements Serializable {
     }
 
     public String deleteFile() {
-
-        repositoryService.removeFileById(toBeDeletedFileID);
-
-        refreshUploadedFileList();
+        try {
+            freeDesignService.deleteAttachment(toBeDeletedFileID);
+            refreshUploadedFileList();
+        } catch (ApiException ex) {
+            FacesContext fc = FacesContext.getCurrentInstance();
+            if (fc != null) {
+                fc.addMessage(null, new FacesMessage(FacesMessage.SEVERITY_ERROR, ex.getMessage(), null));
+            }
+        }
         return null;
     }
 
