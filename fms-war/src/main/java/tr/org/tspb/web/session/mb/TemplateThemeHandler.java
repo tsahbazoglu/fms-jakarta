@@ -1,99 +1,106 @@
 package tr.org.tspb.web.session.mb;
 
-import com.mongodb.client.model.Filters;
-import java.io.Serializable;
-import java.util.HashMap;
-import java.util.Map;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.SessionScoped;
+import jakarta.faces.application.FacesMessage;
+import jakarta.faces.context.FacesContext;
 import jakarta.inject.Inject;
 import jakarta.inject.Named;
-import java.util.Arrays;
+import java.io.Serializable;
 import java.util.List;
-import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import tr.org.tspb.common.qualifier.MyLoginQualifier;
 import tr.org.tspb.common.services.LoginController;
-import tr.org.tspb.service.RepositoryService;
+import tr.org.tspb.web.api.ApiException;
+import tr.org.tspb.web.api.v1.dto.UserPreferencesDto;
+import tr.org.tspb.web.context.ApiUserContext;
+import tr.org.tspb.web.service.UserPreferencesService;
 
 /**
+ * Thin JSF bridge bean delegating UI preferences persistence and options
+ * to {@link UserPreferencesService}.
  *
  * @author Telman Şahbazoğlu
- *
  */
 @Named
 @SessionScoped
 public class TemplateThemeHandler implements Serializable {
 
     private static final long serialVersionUID = 1L;
+    private static final Logger LOGGER = LoggerFactory.getLogger(TemplateThemeHandler.class);
 
-    private String theme = "saga";//replace varaible name to theme
-    private String layout = "web-layout";
-    private String fontSize = "normal";
-    private String language = "tr";
-
-    private static final String DB_NAME = "uysdb";
-    private static final String COLLECTION_NAME = "theme-template";
-    private static final String FIELD_THEME = "theme";
-    private static final String FIELD_LAYOUT = "layout";
-    private static final String FIELD_FONT_SIZE = "fontSize";
-    private static final String FIELD_LANGUAGE = "language";
-    private static final String FIELD_MEMBER_ID = "ldapUID";
+    private String theme = UserPreferencesService.DEFAULT_THEME;
+    private String layout = UserPreferencesService.DEFAULT_LAYOUT;
+    private String fontSize = UserPreferencesService.DEFAULT_FONT_SIZE;
+    private String language = UserPreferencesService.DEFAULT_LANGUAGE;
 
     @Inject
-    RepositoryService repositoryService;
+    private UserPreferencesService preferencesService;
+
+    @Inject
+    private ApiUserContext userContext;
 
     @Inject
     @MyLoginQualifier
-    LoginController loginController;
+    private LoginController loginController;
 
     @PostConstruct
     public void init() {
-
-        if (loginController == null || loginController.getLoggedUserDetail() == null) {
+        String username = resolveUsername();
+        if (username == null || username.isBlank()) {
             return;
         }
-
-        String username = loginController.getLoggedUserDetail().getUsername();
-
-        Map<String, Object> settings = repositoryService.one(DB_NAME, COLLECTION_NAME, Filters.eq(FIELD_MEMBER_ID, username));
-
-        if (settings != null) {
-            Optional.ofNullable(settings.get(FIELD_THEME)).ifPresent(t -> this.theme = t.toString());
-            Optional.ofNullable(settings.get(FIELD_LAYOUT)).ifPresent(l -> this.layout = l.toString());
-            Optional.ofNullable(settings.get(FIELD_FONT_SIZE)).ifPresent(fs -> this.fontSize = fs.toString());
-            Optional.ofNullable(settings.get(FIELD_LANGUAGE)).ifPresent(lang -> this.language = lang.toString());
+        try {
+            applyDto(preferencesService.getPreferences(username));
+        } catch (ApiException ex) {
+            LOGGER.warn("Could not load preferences during session init for [{}]: {}", username, ex.getMessage());
         }
-/*
-        db.getCollection("theme-template").updateOne({ldapUID:"DENEME_PYS_1"},{$set:{theme:"saga"}})
-        db.getCollection("theme-template").updateOne({ldapUID:"DENEME_PYS_2"},{$set:{layout:"web-layout-no-description-sidebar"}})
-*/
-
-/*
-        mongosh uysdb
-        db.getCollection("theme-template").updateMany({},{$set:{theme:"saga"}})
-        db.getCollection("theme-template").updateMany({},{$set:{theme:"aura-dark-emerald"}})
-
-        db.getCollection("theme-template").updateMany({},{$set:{layout:"web-layout-no-description-sidebar"}})
-*/
-
     }
 
     private void savePreferences() {
-        if (loginController == null || loginController.getLoggedUserDetail() == null) {
+        String username = resolveUsername();
+        if (username == null || username.isBlank()) {
             return;
         }
-        String username = loginController.getLoggedUserDetail().getUsername();
+        try {
+            UserPreferencesDto updated = preferencesService.updatePreferences(
+                    username,
+                    new UserPreferencesDto(this.theme, this.layout, this.fontSize, null, this.language));
+            applyDto(updated);
+        } catch (ApiException ex) {
+            addFacesMessage(FacesMessage.SEVERITY_ERROR, ex.getMessage());
+        } catch (Exception ex) {
+            LOGGER.error("Unexpected error while saving preferences for [{}]", username, ex);
+            addFacesMessage(FacesMessage.SEVERITY_ERROR, "Kullanıcı tercihleri kaydedilirken bir hata oluştu.");
+        }
+    }
 
-        Map<String, Object> filter = new HashMap<>();
-        filter.put(FIELD_MEMBER_ID, username);
+    private void applyDto(UserPreferencesDto dto) {
+        if (dto == null) {
+            return;
+        }
+        this.theme = dto.getTheme();
+        this.layout = dto.getLayout();
+        this.fontSize = dto.getFontSize();
+        this.language = dto.getLanguage();
+    }
 
-        Map<String, Object> record = new HashMap<>();
-        record.put(FIELD_THEME, this.theme);
-        record.put(FIELD_LAYOUT, this.layout);
-        record.put(FIELD_FONT_SIZE, this.fontSize);
-        record.put(FIELD_LANGUAGE, this.language);
+    private String resolveUsername() {
+        if (userContext != null && userContext.isAuthenticated()) {
+            return userContext.getUsername();
+        }
+        if (loginController != null && loginController.getLoggedUserDetail() != null) {
+            return loginController.getLoggedUserDetail().getUsername();
+        }
+        return null;
+    }
 
-        repositoryService.updateMany(DB_NAME, COLLECTION_NAME, filter, record, true);
+    private void addFacesMessage(FacesMessage.Severity severity, String summary) {
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc != null) {
+            fc.addMessage(null, new FacesMessage(severity, summary, null));
+        }
     }
 
     public void changeContract(String contract) {
@@ -117,7 +124,7 @@ public class TemplateThemeHandler implements Serializable {
     }
 
     public String getLanguage() {
-        return language != null ? language : "tr";
+        return language != null ? language : UserPreferencesService.DEFAULT_LANGUAGE;
     }
 
     public void setLanguage(String language) {
@@ -125,7 +132,7 @@ public class TemplateThemeHandler implements Serializable {
     }
 
     public List<String> getLanguages() {
-        return Arrays.asList("tr", "en", "ru", "az");
+        return preferencesService.getLanguages();
     }
 
     public String getTheme() {
@@ -153,42 +160,14 @@ public class TemplateThemeHandler implements Serializable {
     }
 
     public String getFontSizePx() {
-        if (fontSize == null) {
-            return "14px";
-        }
-        switch (fontSize.toLowerCase()) {
-            case "small":
-                return "13px";
-            case "large":
-                return "15px";
-            case "xlarge":
-                return "16px";
-            case "normal":
-            default:
-                return "14px";
-        }
+        return preferencesService.resolveFontSizePx(this.fontSize);
     }
 
     public List<String> getFontSizes() {
-        return Arrays.asList("small", "normal", "large", "xlarge");
+        return preferencesService.getFontSizes();
     }
 
     public List<String> getThemes() {
-        return Arrays.asList("saga-blue", "vela-blue", "arya-blue",
-                // "aura-common",
-                // "aura-common-dark",
-                "aura-dark-emerald", "aura-light-emerald", "bootstrap4-blue-dark", "bootstrap4-blue-light",
-                //"bootstrap4-dark-common",
-                //"bootstrap4-light-common",
-                "bootstrap4-purple-dark", "bootstrap4-purple-light", "luna-amber", "luna-blue",
-                // "luna-common",
-                "luna-green", "luna-pink", "material-compact-deeppurple-dark", "material-compact-deeppurple-light", "material-compact-indigo-dark", "material-compact-indigo-light",
-                //"material-dark-common",
-                "material-deeppurple-dark", "material-deeppurple-light", "material-indigo-dark", "material-indigo-light",
-                //"material-light-common",
-                "mytheme", "nova-colored",
-                //"nova-common",
-                "nova-dark", "nova-light");
+        return preferencesService.getThemes();
     }
-
 }
