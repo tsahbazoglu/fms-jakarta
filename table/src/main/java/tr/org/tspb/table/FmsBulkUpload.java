@@ -54,6 +54,7 @@ import tr.org.tspb.factory.cp.OgmCreatorIntr;
 import tr.org.tspb.factory.qualifier.OgmCreatorQualifier;
 import tr.org.tspb.datamodel.pojo.ExcellColumnDef;
 import tr.org.tspb.datamodel.pojo.UserDetail;
+import tr.org.tspb.service.BulkUploadService;
 import tr.org.tspb.service.RepositoryService;
 import tr.org.tspb.util.stereotype.MyController;
 import tr.org.tspb.util.tools.DocumentRecursive;
@@ -78,6 +79,9 @@ public class FmsBulkUpload extends FmsTable implements Serializable {
     private TwoDimModifyCtrl twoDimModifyCtrl;
 
     private String invalidSizeMessage = "Dosya Boyutu 2MB dan büyük olmamalı : ";
+    @Inject
+    private BulkUploadService bulkUploadService;
+
     private String invalidFileMessage = "Geçersiz Dosya Tipi (Sadece *.xlsx dosyalar eklenebilir) : ";
     private String fileLimitMessage = "En fazla 2MB dosya eklenebilir.";
     private int fmsFileLimit = 1;
@@ -169,8 +173,8 @@ public class FmsBulkUpload extends FmsTable implements Serializable {
             localBulkLoadExcell();
             twoDimModifyCtrl.refreshDataTable();
         } catch (Exception ex) {
-            logger.error("error occured", ex);
-            dialogController.showPopupError(ex.getMessage());
+            logger.error("Error occurred during bulk Excel load", ex);
+            dialogController.showPopupError("Toplu yükleme işlemi sırasında bir hata oluştu.");
         }
         return null;
     }
@@ -203,45 +207,31 @@ public class FmsBulkUpload extends FmsTable implements Serializable {
         } else if (formService.getMyForm().
                 getUploadMerge().
                 isUpdate()) {
-            for (Document dbo : listOfToBeUpsert) {
-                dbo.putAll(uploadedMergeObject);
-                Document search = new Document(FORMS, formService.getMyForm().
-                        getKey());
-                if (upsertKeys != null) {
-                    for (String key : upsertKeys) {
-                        search.put(key, dbo.get(key));
-                    }
-                } else {
-                    search.putAll(dbo);
-                }
-                mongoDbUtil.updateMany(formService.getMyForm().
-                        getUploadMerge().
-                        getToDb(),
-                        formService.getMyForm().
-                                getUploadMerge().
-                                getToCollection(),
-                        search, dbo);
-            }
+            List<Map<String, Object>> rows = new ArrayList<>(listOfToBeUpsert);
+            bulkUploadService.executeBulkUpload(
+                    formService.getMyForm().getUploadMerge().getToDb(),
+                    formService.getMyForm().getUploadMerge().getToCollection(),
+                    formService.getMyForm().getKey(),
+                    BulkUploadService.MergeMode.UPDATE,
+                    upsertKeys,
+                    rows,
+                    uploadedMergeObject,
+                    loginController.getUsername(),
+                    false);
         } else if (formService.getMyForm().
                 getUploadMerge().
                 isUpsert()) {
-            for (Document dbo : listOfToBeUpsert) {
-                Document search = new Document(FORMS, formService.getMyForm().
-                        getKey());
-                for (String key : formService.getMyForm().
-                        getUploadMerge().
-                        getUpsertFilterKeys()) {
-                    search.put(key, dbo.get(key));
-                }
-                mongoDbUtil.upsertOne(
-                        formService.getMyForm().
-                                getUploadMerge().
-                                getToDb(),
-                        formService.getMyForm().
-                                getUploadMerge().
-                                getToCollection(),
-                        search, dbo);
-            }
+            List<Map<String, Object>> rows = new ArrayList<>(listOfToBeUpsert);
+            bulkUploadService.executeBulkUpload(
+                    formService.getMyForm().getUploadMerge().getToDb(),
+                    formService.getMyForm().getUploadMerge().getToCollection(),
+                    formService.getMyForm().getKey(),
+                    BulkUploadService.MergeMode.UPSERT,
+                    formService.getMyForm().getUploadMerge().getUpsertFilterKeys(),
+                    rows,
+                    null,
+                    loginController.getUsername(),
+                    false);
         }
     }
 
