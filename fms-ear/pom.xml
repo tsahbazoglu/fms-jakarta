@@ -203,6 +203,12 @@
                         <configuration>
                             <mainClass>tr.org.tspb.util.tools.ApiPathPrinter</mainClass>
                             <classpathScope>compile</classpathScope>
+                            <systemProperties>
+                                <systemProperty>
+                                    <key>extraScanDirs</key>
+                                    <value>${project.basedir}/../fms-war/target/classes</value>
+                                </systemProperty>
+                            </systemProperties>
                             <arguments>
                                 <argument>asadmin undeploy fms-ear-${project.version};asadmin deploy ${settings.localRepository}/tr/org/tspb/fms-ear/${project.version}/fms-ear-${project.version}.ear;</argument>
                             </arguments>

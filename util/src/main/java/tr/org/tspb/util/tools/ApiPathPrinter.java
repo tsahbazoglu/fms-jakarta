@@ -7,6 +7,7 @@ import java.io.File;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Method;
 import java.net.URL;
+import java.net.URLClassLoader;
 import java.util.*;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
@@ -266,6 +267,29 @@ public class ApiPathPrinter {
 
     private static List<Class<?>> findAllClasses(ClassLoader cl) {
         Set<Class<?>> classes = new HashSet<>();
+
+        // Approach 0: scan extra directories (e.g. WAR classes not on EAR compile classpath)
+        String extraDirsProp = System.getProperty("extraScanDirs");
+        if (extraDirsProp != null && !extraDirsProp.isBlank()) {
+            List<File> extraDirs = new ArrayList<>();
+            List<URL> extraUrls = new ArrayList<>();
+            for (String rawDir : extraDirsProp.split("[,;]")) {
+                File dir = new File(rawDir.trim());
+                if (dir.isDirectory()) {
+                    try {
+                        extraDirs.add(dir);
+                        extraUrls.add(dir.toURI().toURL());
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (!extraUrls.isEmpty()) {
+                URLClassLoader extraCl = new URLClassLoader(extraUrls.toArray(new URL[0]), cl);
+                for (File dir : extraDirs) {
+                    scanClassesInDirectory(dir, dir, extraCl, classes);
+                }
+            }
+        }
 
         // Approach 1: scan directory from CodeSource
         try {
