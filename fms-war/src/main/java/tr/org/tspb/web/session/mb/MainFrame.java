@@ -83,7 +83,10 @@ import tr.org.tspb.service.FormService;
 import tr.org.tspb.datamodel.pojo.DatabaseUser;
 import tr.org.tspb.outsider.intr.EsignDoor;
 import tr.org.tspb.table.MasakMB;
+import tr.org.tspb.web.api.ApiException;
+import tr.org.tspb.web.api.v1.dto.ExportFileDto;
 import tr.org.tspb.web.service.BrandingService;
+import tr.org.tspb.web.service.ExportFileService;
 import tr.org.tspb.web.service.FormSchemaValidationService;
 import tr.org.tspb.web.service.NavigationService;
 
@@ -211,6 +214,9 @@ public class MainFrame implements Serializable {
 
     @Inject
     private BrandingService brandingService;
+
+    @Inject
+    private ExportFileService exportFileService;
 
     public MainFrame() {
 
@@ -442,36 +448,17 @@ public class MainFrame implements Serializable {
     }
 
     public String deleteExportFile() {
-        if (mongoDbExportedFiles.isRowAvailable()) {
+        if (mongoDbExportedFiles != null && mongoDbExportedFiles.isRowAvailable()) {
             Map map = (Map) mongoDbExportedFiles.getRowData();
-            String path = (String) map.get(PATH);
+            String fileName = (String) map.get(NAME);
             try {
-                URL url = new URL("http://127.0.0.1:8080/".concat(path));
-                HttpURLConnection httpCon = (HttpURLConnection) url.
-                        openConnection();
-
-                httpCon.setRequestMethod("DELETE");
-                /*
-                 you'll need to call httpCon.getInputStream() or 
-                 httpCon.getContent() or httpCon.getResponseCode() 
-                 at the end to cause the request to actually be sent
-                 */
-                int responseCode = httpCon.getResponseCode();
-                String responseMessage = httpCon.getResponseMessage();
-                /*
-                 httpCon.setDoOutput(true);
-                 httpCon.setRequestProperty(
-                 "Content-Type", "application/x-www-form-urlencoded");
-                 httpCon.connect();
-                 */
-                if (responseCode != 200) {
-                    dialogController.showPopupError(
-                            "dosya silme esanasında hata oluştu <br/>".concat(
-                                    responseMessage));
-                }
+                exportFileService.deleteExportFile(fileName);
                 readFiles();
-            } catch (IOException ex) {
-                logger.error("error occured", ex);
+            } catch (ApiException ex) {
+                dialogController.showPopupError(ex.getMessage());
+            } catch (Exception ex) {
+                logger.error("Unexpected error while deleting export file", ex);
+                dialogController.showPopupError("Dosya silme işlemi sırasında bir hata oluştu.");
             }
         }
         return null;
@@ -1142,36 +1129,17 @@ public class MainFrame implements Serializable {
     }
 
     private void readFiles() {
-        File pathMongoDbExport = new File(baseService.getProperties().
-                getTmpDownloadPath());
-
         try {
-            if (!pathMongoDbExport.exists()) {
-                pathMongoDbExport.mkdirs();
-            }
-
-            if (!pathMongoDbExport.isDirectory()) {
-                throw new Exception("FileServlet init param 'basePath' value '"
-                        + pathMongoDbExport + "' is actually not a directory in file system.");
-            } else if (!pathMongoDbExport.canRead()) {
-                throw new Exception("FileServlet init param 'basePath' value '"
-                        + pathMongoDbExport + "' is actually not readable in file system.");
-            }
-
             List<Map> lists = new ArrayList<>();
-            Map<String, String> object;
-            for (String fileName : pathMongoDbExport.list()) {
-                object = new HashMap();
-                object.put(NAME, fileName);
-                object.put(PATH, "uysexport/".concat(URLEncoder.encode(fileName,
-                        "UTF-8")));
+            for (ExportFileDto dto : exportFileService.listExportFiles()) {
+                Map<String, String> object = new HashMap<>();
+                object.put(NAME, dto.getName());
+                object.put(PATH, dto.getDownloadPath());
                 lists.add(object);
             }
-
             mongoDbExportedFiles = new ListDataModel(lists);
-
         } catch (Exception ex) {
-            logger.error("error occured", ex);
+            logger.error("Failed to list export files", ex);
         }
     }
 
