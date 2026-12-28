@@ -83,6 +83,7 @@ import tr.org.tspb.service.FormService;
 import tr.org.tspb.datamodel.pojo.DatabaseUser;
 import tr.org.tspb.outsider.intr.EsignDoor;
 import tr.org.tspb.table.MasakMB;
+import tr.org.tspb.web.service.BrandingService;
 import tr.org.tspb.web.service.FormSchemaValidationService;
 import tr.org.tspb.web.service.NavigationService;
 
@@ -207,6 +208,9 @@ public class MainFrame implements Serializable {
 
     @Inject
     private FormSchemaValidationService formSchemaValidationService;
+
+    @Inject
+    private BrandingService brandingService;
 
     public MainFrame() {
 
@@ -1195,20 +1199,19 @@ public class MainFrame implements Serializable {
     }
 
     public String getLogoLarge() {
-        return baseService.getLogoLarge();
+        return brandingService.getBranding().getLogoLarge();
     }
 
     public String getLogoSmall() {
-        return baseService.getLogoSmall();
+        return brandingService.getBranding().getLogoSmall();
     }
 
     public String getCompanyTitle() {
-        return baseService.getProperties().
-                getTitle();
+        return brandingService.getBranding().getCompanyTitle();
     }
 
     public String getCopyrightInfo() {
-        return baseService.getCopyrightInfo();
+        return brandingService.getBranding().getCopyrightInfo();
     }
 
     public String getSelectedFormInfo() {
