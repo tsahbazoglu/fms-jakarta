@@ -1,0 +1,100 @@
+export interface ApiErrorResponse {
+  status: number;
+  error: string;
+  message: string;
+  path?: string;
+  timestamp?: string;
+}
+
+export interface HealthResponse {
+  status: string;
+  module: string;
+  apiVersion: string;
+  timestamp: string;
+}
+
+export interface UserContextDto {
+  username: string;
+  email?: string | null;
+  companyId?: string | null;
+  tenant?: string | null;
+  roles: string[];
+}
+
+export interface BrandingDto {
+  title?: string;
+  titleAcronym?: string;
+  copyright?: string;
+  logoLarge?: string;
+  logoSmall?: string;
+  icon?: string;
+  welcomeContent?: string;
+}
+
+export interface NavigationFormItem {
+  key: string;
+  name?: string;
+  title?: string;
+  dimension?: string;
+  projectKey?: string;
+}
+
+export interface NavigationModuleDto {
+  key: string;
+  name?: string;
+  title?: string;
+  forms?: NavigationFormItem[];
+}
+
+export interface FormFieldDto {
+  key: string;
+  name?: string;
+  shortName?: string;
+  componentType?: string;
+  required?: boolean;
+  readOnly?: boolean;
+  rendered?: boolean;
+  order?: number;
+}
+
+export interface FormDefinitionDto {
+  projectKey?: string;
+  formKey?: string;
+  name?: string;
+  title?: string;
+  dimension?: string;
+  db?: string;
+  table?: string;
+  versionCollection?: string;
+  fields?: FormFieldDto[];
+  actions?: Record<string, unknown>;
+}
+
+export interface PagedRecordsDto {
+  items: Record<string, unknown>[];
+  total: number;
+  page: number;
+  size: number;
+}
+
+export interface UserPreferencesDto {
+  theme?: string;
+  menuMode?: string;
+  inputStyle?: string;
+  darkMode?: boolean;
+  locale?: string;
+}
+
+export interface ApiCatalogEndpoint {
+  method: string;
+  path: string;
+  consumes: string;
+  produces: string;
+  handler: string;
+}
+
+export interface ApiCatalogResponse {
+  applicationPath: string;
+  count: number;
+  endpoints: ApiCatalogEndpoint[];
+}
