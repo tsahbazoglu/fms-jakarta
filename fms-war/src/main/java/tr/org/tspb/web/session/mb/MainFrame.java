@@ -83,6 +83,7 @@ import tr.org.tspb.service.FormService;
 import tr.org.tspb.datamodel.pojo.DatabaseUser;
 import tr.org.tspb.outsider.intr.EsignDoor;
 import tr.org.tspb.table.MasakMB;
+import tr.org.tspb.web.service.FormSchemaValidationService;
 import tr.org.tspb.web.service.NavigationService;
 
 /**
@@ -92,34 +93,7 @@ import tr.org.tspb.web.service.NavigationService;
 @MyController
 public class MainFrame implements Serializable {
 
-    private final JSONObject jsonSchemaFmsForm = new JSONObject(
-            new JSONTokener(JSONSchemaTest.class.getResourceAsStream(
-                    "fms-form-schema.json")));
-
-    private final JSONObject jsonSchemaMyNamedQueries = new JSONObject(
-            new JSONTokener(JSONSchemaTest.class.getResourceAsStream(
-                    "fms-form-myNamedQueries.json")));
-
-    private final JSONObject jsonSchemaMyField = new JSONObject(
-            new JSONTokener(JSONSchemaTest.class.getResourceAsStream(
-                    "fms-field-schema.json")));
-
-    private final JSONObject jsonSchemaFieldItems = new JSONObject(
-            new JSONTokener(JSONSchemaTest.class.getResourceAsStream(
-                    "fms-field-items-schema.json")));
-
-    private final JSONObject jsonSchemaFieldAjax = new JSONObject(
-            new JSONTokener(JSONSchemaTest.class.getResourceAsStream(
-                    "fms-field-ajax-schema.json")));
-
-    private final Schema schemaFmsForm = SchemaLoader.load(jsonSchemaFmsForm);
-    private final Schema schemaMyNamedQueries = SchemaLoader.load(
-            jsonSchemaMyNamedQueries);
-    private final Schema schemaMyMyField = SchemaLoader.load(jsonSchemaMyField);
-    private final Schema schemaFieldItems = SchemaLoader.load(
-            jsonSchemaFieldItems);
-    private final Schema schemaFieldAjax = SchemaLoader.
-            load(jsonSchemaFieldAjax);
+    private static final long serialVersionUID = 1L;
 
     private static final String PATH = "path";
 
@@ -231,6 +205,9 @@ public class MainFrame implements Serializable {
     @Inject
     private NavigationService navigationService;
 
+    @Inject
+    private FormSchemaValidationService formSchemaValidationService;
+
     public MainFrame() {
 
     }
@@ -252,80 +229,6 @@ public class MainFrame implements Serializable {
             logger.error("Failed to initialize forms: " + ex.getMessage());
             throw new FacesException(
                     "A configuration error occurred during initialization.", ex);
-        }
-
-    }
-
-    private void verify(FmsForm myFormXs) throws FieldConfigException {
-
-        Document fmsForm = myFormXs.getDbo();
-        if (fmsForm != null) {
-            JSONObject jsonFmsForm = new JSONObject(new JSONTokener(fmsForm.
-                    toJson()));
-            try {
-                schemaFmsForm.validate(jsonFmsForm);
-            } catch (Exception ex) {
-                throw new RuntimeException("fmsForm:".concat(ex.getMessage()),
-                        ex);
-            }
-        }
-
-        Document myNamedQueries = myFormXs.getDbo().
-                get("myNamedQueries",
-                        Document.class);
-        if (myNamedQueries != null) {
-            JSONObject jsonSubject;
-            if (false) {
-                jsonSubject = new JSONObject(
-                        new JSONTokener(JSONSchemaTest.class.
-                                getResourceAsStream("myNamedQueriesObject.json")));
-            } else {
-                jsonSubject = new JSONObject(new JSONTokener(myNamedQueries.
-                        toJson()));
-            }
-            try {
-                schemaMyNamedQueries.validate(jsonSubject);
-            } catch (Exception ex) {
-                throw new RuntimeException("myNamedQueries:".concat(ex.
-                        getMessage()), ex);
-            }
-        }
-
-        for (MyField myField : myFormXs.getFieldsAsList()) {
-            JSONObject jsonMyField = new JSONObject(new JSONTokener(myField.
-                    getDbo().
-                    toJson()));
-            String prettyJson = null;
-            try {
-                ObjectMapper objectMapper = new ObjectMapper();
-                prettyJson = objectMapper.writerWithDefaultPrettyPrinter().
-                        writeValueAsString(myField.getDbo());
-
-                schemaMyMyField.validate(jsonMyField);
-
-                // begin validate items
-                Document itemsDoc = myField.getDbo().
-                        get("items", Document.class);
-                if (itemsDoc != null) {
-                    JSONObject jsonMyFieldItems = new JSONObject(
-                            new JSONTokener(itemsDoc.toJson()));
-                    schemaFieldItems.validate(jsonMyFieldItems);
-                }
-                // end validate items
-
-                // begin validate ajax
-                Document ajaxDoc = myField.getDbo().
-                        get("ajax", Document.class);
-                if (ajaxDoc != null) {
-                    JSONObject jsonMyFieldAjax = new JSONObject(new JSONTokener(
-                            ajaxDoc.toJson()));
-                    schemaFieldAjax.validate(jsonMyFieldAjax);
-                }
-                // end validate ajax
-
-            } catch (Exception ex) {
-                throw new FieldConfigException(ex.getMessage(), prettyJson);
-            }
         }
 
     }
@@ -1132,7 +1035,7 @@ public class MainFrame implements Serializable {
                 myProject, myFormXs.getKey());
 
         if (myProject.isCheckJsonSchema()) {
-            verify(myFormLarge);
+            formSchemaValidationService.verifyForm(myFormLarge);
         }
 
         myFormLarge.initActions(repositoryService.getAndCacheMyAction(
@@ -1192,7 +1095,7 @@ public class MainFrame implements Serializable {
                 myProject, fmsForm.getKey());
 
         if (myProject.isCheckJsonSchema()) {
-            verify(myFormLarge);
+            formSchemaValidationService.verifyForm(myFormLarge);
         }
 
         myFormLarge.initActions(repositoryService.getAndCacheMyAction(
