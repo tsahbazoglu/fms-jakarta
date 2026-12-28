@@ -3,6 +3,11 @@ import type {
   ApiCatalogResponse,
   AttachmentItemDto,
   BrandingDto,
+  BulkCopyRequestPayload,
+  BulkCopyResponse,
+  BulkUploadResponse,
+  EmailPreviewDto,
+  EmailTypeOption,
   FormDefinitionDto,
   HealthResponse,
   LdapUserCreatePayload,
@@ -201,6 +206,82 @@ export const fmsApi = {
       {
         method: 'PUT',
         body: JSON.stringify({ zFilter, cells }),
+      }
+    ),
+
+  // Bulk Upload (XLSX)
+  bulkUploadXlsx: (
+    projectKey: string,
+    formKey: string,
+    file: File,
+    mode: 'UPSERT' | 'INSERT' | 'UPDATE',
+    matchKeys: string,
+    dryRun: boolean
+  ) => {
+    const params = new URLSearchParams({
+      mode,
+      dryRun: String(dryRun),
+    });
+    if (matchKeys.trim()) {
+      params.set('matchKeys', matchKeys.trim());
+    }
+    return apiRequest<BulkUploadResponse>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/bulk-upload/xlsx?${params.toString()}`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type':
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+        body: file,
+      }
+    );
+  },
+
+  // Bulk Copy
+  bulkCopyPeriod: (
+    projectKey: string,
+    formKey: string,
+    payload: BulkCopyRequestPayload
+  ) =>
+    apiRequest<BulkCopyResponse>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/bulk-copy`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  // Email Notifications
+  listEmailTypes: (projectKey: string, formKey: string) =>
+    apiRequest<EmailTypeOption[]>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/emails/types`
+    ),
+
+  previewEmail: (
+    projectKey: string,
+    formKey: string,
+    emailType: string,
+    record?: Record<string, unknown>
+  ) =>
+    apiRequest<EmailPreviewDto>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/emails/preview`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ emailType, record: record || {} }),
+      }
+    ),
+
+  sendEmail: (
+    projectKey: string,
+    formKey: string,
+    payload: { to: string; subject: string; content: string }
+  ) =>
+    apiRequest<{ status: string; message: string }>(
+      `/api/v1/forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/emails/send`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }
     ),
 };

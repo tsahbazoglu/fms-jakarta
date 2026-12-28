@@ -12,6 +12,7 @@ import { ApiClientError } from '../api/client';
 import { fmsApi } from '../api/endpoints';
 import type { FormDefinitionDto, FormFieldDto } from '../api/types';
 import { RecordDetailDrawer } from '../components/RecordDetailDrawer';
+import { FormBulkActionsDialog } from '../components/FormBulkActionsDialog';
 
 export const DynamicFormPage: React.FC = () => {
   const { projectKey = '', formKey = '' } = useParams();
@@ -29,6 +30,7 @@ export const DynamicFormPage: React.FC = () => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [detailRecordId, setDetailRecordId] = useState<string | null>(null);
+  const [bulkVisible, setBulkVisible] = useState(false);
 
   const visibleFields: FormFieldDto[] = (metadata?.fields || []).filter(
     (f) => f.rendered !== false
@@ -118,7 +120,17 @@ export const DynamicFormPage: React.FC = () => {
       <Toolbar
         className="mb-3"
         start={
-          <Button label="Yeni Kayıt" icon="pi pi-plus" size="small" onClick={openNew} />
+          <div className="flex gap-2">
+            <Button label="Yeni Kayıt" icon="pi pi-plus" size="small" onClick={openNew} />
+            <Button
+              label="Toplu İşlemler"
+              icon="pi pi-bolt"
+              severity="secondary"
+              outlined
+              size="small"
+              onClick={() => setBulkVisible(true)}
+            />
+          </div>
         }
         end={
           <div className="flex gap-2">
@@ -211,6 +223,14 @@ export const DynamicFormPage: React.FC = () => {
         projectKey={projectKey}
         formKey={formKey}
         recordId={detailRecordId}
+      />
+
+      <FormBulkActionsDialog
+        visible={bulkVisible}
+        onHide={() => setBulkVisible(false)}
+        projectKey={projectKey}
+        formKey={formKey}
+        onDataChanged={() => void loadData(page, rows)}
       />
 
       <Dialog

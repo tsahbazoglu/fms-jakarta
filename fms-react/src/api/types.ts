@@ -133,3 +133,41 @@ export interface PivotMatrixResponse {
   totalCells: number;
   cells: Record<string, unknown>[];
 }
+
+export interface BulkUploadResponse {
+  status?: string;
+  totalRows?: number;
+  insertedCount?: number;
+  updatedCount?: number;
+  skippedCount?: number;
+  dryRun?: boolean;
+  message?: string;
+}
+
+export interface BulkCopyRequestPayload {
+  periodDb: string;
+  periodCollection: string;
+  loginFkField: string;
+  sourcePeriod: string;
+  targetPeriod: string;
+}
+
+export interface BulkCopyResponse {
+  status: string;
+  copiedCount: number;
+  skippedCount: number;
+  message: string;
+}
+
+export interface EmailTypeOption {
+  value: string;
+  label: string;
+}
+
+export interface EmailPreviewDto {
+  to?: string;
+  subject?: string;
+  content?: string;
+  deadline?: string | null;
+  hasAttachment?: boolean;
+}
