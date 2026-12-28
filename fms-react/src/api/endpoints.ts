@@ -8,13 +8,17 @@ import type {
   BulkUploadResponse,
   EmailPreviewDto,
   EmailTypeOption,
+  ExportFileDto,
   FormDefinitionDto,
   HealthResponse,
   LdapUserCreatePayload,
   LdapUserDto,
+  MasakRiskDetailResponse,
+  MasakRisksResponse,
   NavigationModuleDto,
   PagedRecordsDto,
   PivotMatrixResponse,
+  SurveyDefinitionDto,
   UserContextDto,
   UserPreferencesDto,
 } from './types';
@@ -284,4 +288,35 @@ export const fmsApi = {
         body: JSON.stringify(payload),
       }
     ),
+
+  // Exports
+  listExports: () => apiRequest<ExportFileDto[]>('/api/v1/exports'),
+
+  deleteExport: (fileName: string) =>
+    apiRequest<{ status: string; deletedFile: string }>(
+      `/api/v1/exports/${encodeURIComponent(fileName)}`,
+      { method: 'DELETE' }
+    ),
+
+  // Surveys
+  getSurvey: (surveyKey: string) =>
+    apiRequest<SurveyDefinitionDto>(`/api/v1/surveys/${encodeURIComponent(surveyKey)}`),
+
+  saveSurveyAnswers: (surveyKey: string, answers: Record<string, unknown>) =>
+    apiRequest<Record<string, unknown>>(`/api/v1/surveys/${encodeURIComponent(surveyKey)}`, {
+      method: 'PUT',
+      body: JSON.stringify(answers),
+    }),
+
+  // MASAK Risk Matrix
+  listMasakRisks: () => apiRequest<MasakRisksResponse>('/api/v1/masak/risks'),
+
+  getMasakRiskDetail: (riskCode: string) =>
+    apiRequest<MasakRiskDetailResponse>(`/api/v1/masak/risks/${encodeURIComponent(riskCode)}`),
+
+  saveMasakRisk: (riskCode: string, payload: Record<string, unknown>) =>
+    apiRequest<Record<string, unknown>>(`/api/v1/masak/risks/${encodeURIComponent(riskCode)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 };

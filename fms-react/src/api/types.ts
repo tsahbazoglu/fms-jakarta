@@ -171,3 +171,47 @@ export interface EmailPreviewDto {
   deadline?: string | null;
   hasAttachment?: boolean;
 }
+
+export interface ExportFileDto {
+  fileName: string;
+  sizeBytes?: number;
+  lastModified?: string;
+  downloadUrl?: string;
+}
+
+export interface SurveyQuestionDto {
+  key?: string;
+  id?: string;
+  label?: string;
+  question?: string;
+  type?: string;
+  options?: string[];
+}
+
+export interface SurveyDefinitionDto {
+  surveyKey: string;
+  title?: string;
+  description?: string;
+  questions?: SurveyQuestionDto[];
+  answers?: Record<string, unknown>;
+}
+
+export interface MasakRiskItemDto {
+  code: string;
+  description: string;
+  categoryHeader: boolean;
+  submitted: boolean;
+}
+
+export interface MasakRisksResponse {
+  submittedCount: number;
+  totalRequired: number;
+  completed: boolean;
+  risks: MasakRiskItemDto[];
+}
+
+export interface MasakRiskDetailResponse {
+  riskCode: string;
+  submitted: boolean;
+  data?: Record<string, unknown> | null;
+}

@@ -9,6 +9,9 @@ import { DynamicFormPage } from './pages/DynamicFormPage';
 import { PivotMatrixPage } from './pages/PivotMatrixPage';
 import { PreferencesPage } from './pages/PreferencesPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
+import { ExportsPage } from './pages/ExportsPage';
+import { SurveyPage } from './pages/SurveyPage';
+import { MasakPage } from './pages/MasakPage';
 
 const AppRoutes: React.FC = () => {
   const { user, loading } = useAuth();
@@ -30,6 +33,9 @@ const AppRoutes: React.FC = () => {
       <Route element={<AppLayout />}>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/preferences" element={<PreferencesPage />} />
+        <Route path="/exports" element={<ExportsPage />} />
+        <Route path="/masak" element={<MasakPage />} />
+        <Route path="/surveys/:surveyKey" element={<SurveyPage />} />
         <Route path="/admin/users" element={<AdminUsersPage />} />
         <Route path="/forms/:projectKey/:formKey" element={<DynamicFormPage />} />
         <Route path="/pivot/:projectKey/:formKey" element={<PivotMatrixPage />} />

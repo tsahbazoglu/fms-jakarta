@@ -26,6 +26,16 @@ export const AppLayout: React.FC = () => {
         icon: 'pi pi-sliders-h',
         command: () => navigate('/preferences'),
       },
+      {
+        label: 'Dışa Aktarımlar',
+        icon: 'pi pi-download',
+        command: () => navigate('/exports'),
+      },
+      {
+        label: 'MASAK Risk Matrisi',
+        icon: 'pi pi-shield',
+        command: () => navigate('/masak'),
+      },
     ];
 
     if (isAdmin) {
