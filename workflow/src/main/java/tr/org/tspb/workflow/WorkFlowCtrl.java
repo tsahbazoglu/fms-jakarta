@@ -50,6 +50,7 @@ import tr.org.tspb.factory.qualifier.OgmCreatorQualifier;
 import tr.org.tspb.factory.cp.OgmCreatorIntr;
 import tr.org.tspb.outsider.intr.FmsWorkFlow;
 import tr.org.tspb.outsider.qualifier.MyWorkFlowQualifier;
+import tr.org.tspb.service.WorkflowService;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
@@ -78,6 +79,9 @@ public class WorkFlowCtrl implements FmsWorkFlow {
     @Inject
     @KeepOpenQualifier
     private MongoDbUtilIntr mongoDbUtil;
+
+    @Inject
+    private WorkflowService workflowService;
 
     private static final String SM_RESULT = "smResult";
     private static final String SM_TRIGGER = "smTrigger";
@@ -198,14 +202,10 @@ public class WorkFlowCtrl implements FmsWorkFlow {
             append("", "");
 
     public List<Document> getHistory() {
-        List<Document> list = new ArrayList<>();
-        if (crudObject != null) {
-            Document doc = mongoDbUtil.
-                    findOne(myForm.getDb(), myForm.getTable(), Filters.eq(
-                            MONGO_ID, crudObject.get(MONGO_ID)));
-            list = doc.getList("wfHistory", Document.class, new ArrayList<>());
+        if (crudObject == null || myForm == null) {
+            return new ArrayList<>();
         }
-        return list;
+        return workflowService.getHistory(myForm.getDb(), myForm.getTable(), crudObject.get(MONGO_ID));
     }
 
     @Override
@@ -599,25 +599,13 @@ public class WorkFlowCtrl implements FmsWorkFlow {
 
     private void saveSmStateOnObject(StateMachine stateMachine,
                                      MyCommandResult mcr, String smTrigger) {
-
-        Document crud = mongoDbUtil.findOne(myForm.getDb(), myForm.getTable(),
-                Filters.eq(MONGO_ID, crudObject.get(MONGO_ID)));
-
-        Bson updateFilter = Filters.eq(MONGO_ID, crudObject.get(MONGO_ID));
-
-        Date now = new Date();
-
-        Document update = new Document()
-                .append(SM_PRE_STATE, crud.get(SM_STATE)).
-                append(SM_STATE, stateMachine.getState()).
-                append(SM_TRIGGER, smTrigger).
-                append(SM_TRIGGER_DATE, now).
-                append(SM_RESULT, mcr.getMsg());
-
-        mongoDbUtil.updateOne(myForm.getDb(), myForm.getTable(), updateFilter,
-                update);
-        mongoDbUtil.updatePush(myForm.getDb(), myForm.getTable(), updateFilter,
-                new Document("wfHistory", update));
+        workflowService.recordTransition(
+                myForm.getDb(),
+                myForm.getTable(),
+                crudObject.get(MONGO_ID),
+                String.valueOf(stateMachine.getState()),
+                smTrigger,
+                mcr != null ? mcr.getMsg() : null);
     }
 
     private void collectWorkflowRules() {
