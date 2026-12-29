@@ -21,6 +21,7 @@ export const SingleRecordFormPage: React.FC = () => {
   const [metadata, setMetadata] = useState<FormDefinitionDto | null>(null);
   const [recordId, setRecordId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, string>>({});
+  const [initialDraft, setInitialDraft] = useState<Record<string, string>>({});
   const [displayLabels, setDisplayLabels] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -29,6 +30,11 @@ export const SingleRecordFormPage: React.FC = () => {
   const visibleFields: FormFieldDto[] = useMemo(
     () => (metadata?.fields || []).filter((f) => f.rendered !== false),
     [metadata]
+  );
+
+  const isDirty = useMemo(
+    () => visibleFields.some((f) => (draft[f.key] ?? '') !== (initialDraft[f.key] ?? '')),
+    [visibleFields, draft, initialDraft]
   );
 
   const showError = (err: unknown, fallback: string) => {
@@ -65,10 +71,12 @@ export const SingleRecordFormPage: React.FC = () => {
           }
         }
         setDraft(nextDraft);
+        setInitialDraft(nextDraft);
         setDisplayLabels(nextLabels);
       } else {
         setRecordId(null);
         setDraft({});
+        setInitialDraft({});
         setDisplayLabels({});
       }
     } finally {
@@ -82,6 +90,20 @@ export const SingleRecordFormPage: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    const missingRequired = visibleFields.filter(
+      (f) => f.required && !f.readonly && !f.readOnly && (!draft[f.key] || String(draft[f.key]).trim() === '')
+    );
+    if (missingRequired.length > 0) {
+      const names = missingRequired.map((f) => f.shortName || f.name || f.key).join(', ');
+      toast.current?.show({
+        severity: 'warn',
+        summary: 'Eksik Zorunlu Alan',
+        detail: `Lütfen zorunlu alanları doldurunuz: ${names}`,
+        life: 4000,
+      });
+      return;
+    }
+
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {};
@@ -119,6 +141,7 @@ export const SingleRecordFormPage: React.FC = () => {
               {metadata?.title || metadata?.name || formKey}
             </h1>
             <Tag value="1D Sayfa Formu" severity="info" rounded />
+            {isDirty && <Tag value="Kaydedilmemiş değişiklik" severity="warning" rounded />}
           </div>
         </div>
 
@@ -172,7 +195,17 @@ export const SingleRecordFormPage: React.FC = () => {
               ))}
             </div>
 
-            <div className="flex justify-content-end">
+            <div className="flex justify-content-end gap-2">
+              {isDirty && (
+                <Button
+                  type="button"
+                  label="Geri Al"
+                  icon="pi pi-undo"
+                  severity="secondary"
+                  outlined
+                  onClick={() => setDraft(initialDraft)}
+                />
+              )}
               <Button
                 type="submit"
                 label={recordId ? 'Güncelle' : 'Kaydet'}

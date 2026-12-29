@@ -4,6 +4,7 @@ import { Card } from 'primereact/card';
 import { Button } from 'primereact/button';
 import { InputText } from 'primereact/inputtext';
 import { Dropdown } from 'primereact/dropdown';
+import { ProgressBar } from 'primereact/progressbar';
 import { Tag } from 'primereact/tag';
 import { Toast } from 'primereact/toast';
 import { Toolbar } from 'primereact/toolbar';
@@ -34,7 +35,7 @@ export const PivotMatrixPage: React.FC = () => {
   };
 
   const loadMatrix = useCallback(
-    async (activeFilter: Record<string, string>) => {
+    async (activeFilter: Record<string, string>, includeMetadata = false) => {
       if (!projectKey || !formKey) return;
       setLoading(true);
       try {
@@ -44,17 +45,36 @@ export const PivotMatrixPage: React.FC = () => {
             cleanFilter[k] = v.trim();
           }
         }
-        const [meta, pivotRes] = await Promise.all([
-          fmsApi.getFormMetadata(projectKey, formKey),
-          fmsApi.queryPivotMatrix(projectKey, formKey, cleanFilter),
-        ]);
-        setMetadata(meta);
-        setMatrix(pivotRes);
-        setDirtyMap(new Map());
-        if (pivotRes.measureFields?.length > 0) {
-          setSelectedMeasure((prev) =>
-            pivotRes.measureFields.includes(prev) ? prev : pivotRes.measureFields[0]
-          );
+        if (includeMetadata) {
+          const [metaRes, pivotRes] = await Promise.allSettled([
+            fmsApi.getFormMetadata(projectKey, formKey),
+            fmsApi.queryPivotMatrix(projectKey, formKey, cleanFilter),
+          ]);
+          if (metaRes.status === 'fulfilled') {
+            setMetadata(metaRes.value);
+          } else {
+            showError(metaRes.reason, 'Form tanımı yüklenirken bir hata oluştu.');
+          }
+          if (pivotRes.status === 'fulfilled') {
+            setMatrix(pivotRes.value);
+            setDirtyMap(new Map());
+            if (pivotRes.value.measureFields?.length > 0) {
+              setSelectedMeasure((prev) =>
+                pivotRes.value.measureFields.includes(prev) ? prev : pivotRes.value.measureFields[0]
+              );
+            }
+          } else {
+            showError(pivotRes.reason, 'Pivot matrisi yüklenirken bir hata oluştu.');
+          }
+        } else {
+          const pivotRes = await fmsApi.queryPivotMatrix(projectKey, formKey, cleanFilter);
+          setMatrix(pivotRes);
+          setDirtyMap(new Map());
+          if (pivotRes.measureFields?.length > 0) {
+            setSelectedMeasure((prev) =>
+              pivotRes.measureFields.includes(prev) ? prev : pivotRes.measureFields[0]
+            );
+          }
         }
       } catch (err) {
         showError(err, 'Pivot matrisi yüklenirken bir hata oluştu.');
@@ -67,7 +87,7 @@ export const PivotMatrixPage: React.FC = () => {
 
   useEffect(() => {
     setZFilter({});
-    void loadMatrix({});
+    void loadMatrix({}, true);
   }, [projectKey, formKey, loadMatrix]);
 
   const { rowKeys, colKeys, cellLookup, rowCoords, colCoords } = useMemo(() => {
@@ -164,6 +184,13 @@ export const PivotMatrixPage: React.FC = () => {
       subTitle={`${projectKey} / ${formKey}`}
     >
       <Toast ref={toast} />
+
+      {loading && (
+        <div className="mb-3">
+          <div className="text-xs font-medium text-primary mb-1">Pivot verileri yükleniyor...</div>
+          <ProgressBar mode="indeterminate" style={{ height: '4px' }} />
+        </div>
+      )}
 
       <Toolbar
         className="mb-3"
