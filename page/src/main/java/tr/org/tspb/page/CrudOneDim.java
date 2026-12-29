@@ -33,21 +33,15 @@ import jakarta.mail.MessagingException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 //
-import com.mongodb.BasicDBObject;
 import com.mongodb.MongoConfigurationException;
-import com.mongodb.MongoWriteException;
-import com.mongodb.client.model.Filters;
 import java.io.InputStream;
-import org.bson.types.Code;
 import org.bson.types.ObjectId;
 import org.primefaces.event.SelectEvent;
 import org.primefaces.model.StreamedContent;
 import org.bson.Document;
-import org.bson.conversions.Bson;
 import org.primefaces.event.FileUploadEvent;
 import org.primefaces.model.file.UploadedFile;
 import org.slf4j.Logger;
-import tr.org.tspb.util.tools.MongoDbVersion;
 import tr.org.tspb.util.stereotype.MyController;
 import tr.org.tspb.common.qualifier.MyQualifier;
 import tr.org.tspb.common.qualifier.ViewerController;
@@ -77,14 +71,10 @@ import tr.org.tspb.datamodel.pojo.UserDetail;
 import tr.org.tspb.service.CtrlService;
 import tr.org.tspb.service.FilterService;
 import tr.org.tspb.service.FormService;
-import tr.org.tspb.util.crypt.RandomString;
-import tr.org.tspb.util.qualifier.KeepOpenQualifier;
+import tr.org.tspb.service.OneDimPageService;
 import tr.org.tspb.util.service.DlgCtrl;
-import tr.org.tspb.util.tools.MongoDbUtilIntr;
 import tr.org.tspb.factory.cp.OgmCreatorIntr;
-import tr.org.tspb.datamodel.pojo.DatabaseUser;
 import tr.org.tspb.datamodel.pojo.PostSaveResult;
-import tr.org.tspb.datamodel.pojo.PreSaveResult;
 import tr.org.tspb.outsider.intr.EsignDoor;
 import tr.org.tspb.service.CalcService;
 
@@ -136,8 +126,7 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
     private Logger logger;
 
     @Inject
-    @KeepOpenQualifier
-    private MongoDbUtilIntr mongoDbUtil;
+    private OneDimPageService oneDimPageService;
 
     @Inject
     @OgmCreatorQualifier
@@ -213,7 +202,7 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
     }
 
     public String deleteFile() {
-        mongoDbUtil.removeFile(baseService.getProperties().getUploadTable(), new ObjectId(toBeDeletedFileID));
+        oneDimPageService.deleteFile(baseService.getProperties().getUploadTable(), toBeDeletedFileID);
         refreshUploadedFileList();
         return null;
     }
@@ -244,7 +233,23 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
                 FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(FacesMessage.SEVERITY_ERROR, "", "eSign module is not activated"));
                 return null;
             }
-            showEimzaInternal();
+            String missingAttachmentField = oneDimPageService.findMissingRequiredAttachmentField(formService.getMyForm(), listFileData);
+            if (missingAttachmentField != null) {
+                FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(
+                        FacesMessage.SEVERITY_ERROR,
+                        MessageFormat.format("[{0}] {1}", missingAttachmentField, MessageBundleLoader.getMessage("requiredMessage")),
+                        "*"));
+                throw new UserException("Dosya Eksik, Lütfen Dosya Yükleyiniz.");
+            }
+
+            Document query = oneDimPageService.buildEimzaQuery(formService.getMyForm(), filterService.getTableFilterCurrent());
+            List<Map> listOfCruds = repositoryService.list(formService.getMyForm().getDb(), formService.getMyForm().getTable(), query);
+
+            if (listOfCruds.isEmpty()) {
+                dialogController.showPopupWarning("İmzalanacak Kayıtlı Veriniz Tespit Edilemedi.", MESSAGE_DIALOG);
+            } else {
+                esignDoor.iniAndShowEsignDlgV1(new TreeMap<Integer, String>(), listOfCruds, formService.getMyForm(), "widgetVarToBeSignedDialog", UNIQUE);
+            }
         } catch (UserException ue) {
             logger.error("error occured", ue);
             dialogController.showPopupError(ue.getMessage());
@@ -253,30 +258,6 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
         }
 
         return null;
-    }
-
-    private void showEimzaInternal() throws UserException {
-
-
-        chekAttachedFiles(formService.getMyForm());
-
-        Document dBObject = new Document();
-        dBObject.put(FORMS, formService.getMyForm().getForm());
-        dBObject.put(formService.getMyForm().getLoginFkField(), filterService.getTableFilterCurrent().get(formService.getMyForm().getLoginFkField()));
-
-        if (formService.getMyForm().getField(PERIOD) != null) {
-            dBObject.put(PERIOD, filterService.getTableFilterCurrent().get(PERIOD));
-        }
-
-        List<Map> listOfCruds = repositoryService.list(formService.getMyForm().getDb(), formService.getMyForm().getTable(), dBObject);
-
-        if (listOfCruds.isEmpty()) {
-            //FIXME messagebundle
-            dialogController.showPopupWarning("İmzalanacak Kayıtlı Veriniz Tespit Edilemedi.", MESSAGE_DIALOG);
-        } else {
-            esignDoor.iniAndShowEsignDlgV1(new TreeMap<Integer, String>(), listOfCruds, formService.getMyForm(), "widgetVarToBeSignedDialog", UNIQUE);
-        }
-
     }
 
     public String getSelectedFormConstantNote() {
@@ -290,20 +271,22 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
     }
 
     public void drawGUI(FmsForm myForm, Document filter) throws Exception {
+        oneDimPageService.ensureUniqueIndexes(myForm);
 
-        if (myForm.getUniqueIndexList() != null) {
-            for (Object obj : myForm.getUniqueIndexList()) {
-                Document dbo = (Document) obj;
-                mongoDbUtil.createIndexUnique(myForm, dbo);
-            }
+        if (crudObject == null) {
+            crudObject = ogmCreator.getCrudObject();
         }
-
-        armCrudRecord(myForm, filter);
+        oneDimPageService.loadAndArmRecord(
+                myForm,
+                crudObject,
+                filter,
+                filterService.getTableFilterCurrent(),
+                loginController.getRolesAsSet(),
+                loginController.isUserInRole(myForm.getMyProject().getAdminRole()),
+                loginController.getLoggedUserDetail().getDbo());
 
         if (myForm.getVersionCollection() != null) {
-
-            Map<String, List> map = MongoDbVersion.instance(mongoDbUtil).fetch(myForm, myForm.getDb(), myForm.getVersionCollection(), (ObjectId) crudObject.get(MONGO_ID), myForm.getVersionFields());
-
+            Map<String, List> map = oneDimPageService.fetchVersionHistory(myForm, (ObjectId) crudObject.get(MONGO_ID));
             historyColumnModel = map.get(COLUMN_LIST);
             versionHistory = map.get(ROW_LIST);
         }
@@ -320,82 +303,6 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
         if ("debug".equals(baseService.getProperties().getDebugMode())) {
             dialogController.showPopupInfo(new StringBuilder().append("You see this message because of server properties DEBUG_MODE is set to debug.").append(myForm.printToConfigAnalyze("smth")).append("<br/>").append("<u>query :</u>").append("<br/><br/>").append("filter : ").append(filterService.getTableFilterCurrent().toString()).toString(), MESSAGE_DIALOG);
         }
-
-    }
-
-    private void armCrudRecord(FmsForm myForm, Document modifiedSearchObject) throws FormConfigException {
-
-        if (crudObject == null) {
-            crudObject = ogmCreator.getCrudObject();
-        }
-
-        crudObject.clear();
-
-        Document dboRecord = mongoDbUtil.findOne(myForm.getDb(), myForm.getTable(), modifiedSearchObject);
-
-        if (dboRecord != null) {
-            crudObject.putAll(dboRecord);
-        }
-
-        for (String key : myForm.getFieldsKeySet()) {
-
-            armDefaultValues(key, myForm, modifiedSearchObject);
-
-            if (crudObject.get(key) instanceof Document doc && doc.get(MONGO_ID) != null) {
-                crudObject.put(key, doc.get(MONGO_ID));
-            }
-        }
-
-        if (crudObject.get(myForm.getLoginFkField()) == null) {
-            throw new FormConfigException(myForm.getLoginFkField().concat(" had not been set. review default/autoset setting."));
-        }
-
-    }
-
-    private void armDefaultValues(String key, FmsForm myForm, Document modifiedSearchObject) throws tr.org.tspb.constants.exceptions.FormConfigException {
-        if (crudObject.get(key) == null) {
-
-            MyField myField = myForm.getField(key);
-
-            Object defaultValueObject = myField.getDefaultValue();
-
-            if (defaultValueObject instanceof String) {
-                crudObject.put(key, defaultValueObject);
-            } else if (defaultValueObject instanceof ObjectId) {
-                crudObject.put(key, defaultValueObject);
-            } else if (defaultValueObject instanceof Code) {
-                String code = ((Code) defaultValueObject).getCode();
-                try {
-                    Document commandResult = mongoDbUtil.runCommand(myForm.getDb(), code, modifiedSearchObject, loginController.getRolesAsSet());
-                    crudObject.put(key, commandResult.getString(RETVAL));
-                } catch (Exception ex) {
-                    StringBuilder sb = new StringBuilder();
-                    sb.append("<br/>");
-                    sb.append("<br/>");
-                    sb.append("form key : ".concat(myForm.getKey()));
-                    sb.append("<br/>");
-                    sb.append("field : ".concat(myField.getName()));
-                    sb.append("<br/>");
-                    sb.append("method : caclulate default value");
-                    sb.append("<br/>");
-                    sb.append("<br/>");
-                    sb.append(ex.getMessage());
-                    throw new tr.org.tspb.constants.exceptions.FormConfigException(sb.toString(), ex);
-                }
-            }
-        }
-
-        for (MyField myField : myForm.getAutosetFields()) {
-            crudObject.put(myField.getKey(), filterService.getTableFilterCurrent().get(myField.getKey()));
-        }
-
-        if (!loginController.isUserInRole(myForm.getMyProject().getAdminRole())) {
-            DatabaseUser loginRecord = loginController.getLoggedUserDetail().getDbo();
-            if (loginRecord != null) {
-                crudObject.put(formService.getMyForm().getLoginFkField(), loginRecord.getObjectId());
-            }
-        }
-
     }
 
     public List getVersionHistory() {
@@ -406,7 +313,7 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
         return Collections.unmodifiableList(historyColumnModel);
     }
 
-    private void drawPopupGUI() throws FormConfigException {
+    public void drawPopupGUI() throws FormConfigException {
 
         componentMap = new HashMap();
 
@@ -420,22 +327,14 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
             myField.calcWfRendered(crudObject, loginController.getRoleMap(), filterService.getTableFilterCurrent());
 
             // recalculate defaultValue property
-            Object defaultValueObject = formService.getMyForm().getField(key).getDefaultValue();
-
-            if (defaultValueObject != null && crudObject.get(key) == null) {
-
-                if (defaultValueObject instanceof String) {
-                    crudObject.put(key, defaultValueObject);
-                } else if (defaultValueObject instanceof List) {
-                    crudObject.put(key, defaultValueObject);
-                } else if (defaultValueObject instanceof Number) {
-                    crudObject.put(key, defaultValueObject);
-                } else if (defaultValueObject instanceof ObjectId) {
-                    crudObject.put(key, defaultValueObject);
-                } else if (defaultValueObject instanceof Code) {
-                    String code = ((Code) defaultValueObject).getCode();
-                    Document commandResult = mongoDbUtil.runCommand(formService.getMyForm().getDb(), code, filterService.getTableFilterCurrent(), loginController.getRolesAsList());
-                    crudObject.put(key, commandResult.get(RETVAL));
+            if (crudObject.get(key) == null) {
+                Object resolvedDefault = oneDimPageService.resolveFieldDefaultValue(
+                        formService.getMyForm(),
+                        myField,
+                        filterService.getTableFilterCurrent(),
+                        loginController.getRolesAsList());
+                if (resolvedDefault != null) {
+                    crudObject.put(key, resolvedDefault);
                 }
             }
 
@@ -546,17 +445,18 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
         if (uiComponent instanceof UISelectOne) {
             List list = new ArrayList();
 
-            Document searchDBObject = new Document(FORMS, observerKey);
-
             if (observableValue instanceof ObjectId) {
                 list.add(new SelectItem(SelectOneObjectIdConverter.NULL_VALUE, SELECT_PLEASE));
-                searchDBObject.put(observableKey.concat(DOT).concat(MONGO_ID), observableValue);
             } else {
                 list.add(new SelectItem(SelectOneStringConverter.NULL_VALUE, SELECT_PLEASE));
-                searchDBObject.append(observableKey, observableValue);
             }
 
-            List<Document> cursor = mongoDbUtil.find((String) form.get(FORM_DB), (String) form.get(COLLECTION), searchDBObject, new Document(NAME, 1), null);
+            List<Document> cursor = oneDimPageService.findObserverSelectDocuments(
+                    (String) form.get(FORM_DB),
+                    (String) form.get(COLLECTION),
+                    observerKey,
+                    observableKey,
+                    observableValue);
 
             for (Document object : cursor) {
                 list.add(new SelectItem(object.get(MONGO_ID), object.getString(NAME)));
@@ -602,29 +502,8 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
     public void dateChange(SelectEvent event) {
     }
 
-    //move to util
     public List<String> createFormMsg(FmsForm myForm) {
-        List<String> msgs = new ArrayList<>();
-
-        if (myForm.getConstantNote() != null && !myForm.getConstantNote().isEmpty()) {
-            msgs.add(myForm.getConstantNote());
-        }
-        if (myForm.getUserConstantNoteList() != null) {
-            for (String message : myForm.getUserConstantNoteList()) {
-                msgs.add(message);
-            }
-        }
-        if (myForm.getMyActions().isSave() && myForm.getReadOnlyNote() != null) {
-            msgs.add(myForm.getReadOnlyNote());
-        }
-        if (myForm.getFuncNote() != null) {
-            Document commandResult = mongoDbUtil.runCommand(myForm.getDb(), myForm.getFuncNote(), filterService.getTableFilterCurrent());
-            String commandResultValue = commandResult.getString(RETVAL);
-            if (commandResultValue != null) {
-                msgs.add(commandResultValue);
-            }
-        }
-        return msgs;
+        return oneDimPageService.createFormMessages(myForm, filterService.getTableFilterCurrent());
     }
 
     public int getFileLimit() {
@@ -651,196 +530,75 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
         this.invalidFileMessage = invalidFileMessage;
     }
 
-    protected void refreshUploadedFileList() {
+    public void refreshUploadedFileList() {
         ObjectId myCommonRecordID = (ObjectId) crudObject.get(MONGO_ID);
         listFileData = repositoryService.findGridFsFileList(myCommonRecordID);
     }
 
     public ObjectId saveObject(FmsForm myForm, LoginController loginMB, MyMap crudObject) throws UserException, MessagingException, NullNotExpectedException, FormConfigException {
+        FmsForm activeForm = formService.getMyForm();
+        Object loginFkFieldValue = crudObject.get(activeForm.getLoginFkField());
 
-        Object loginFkFieldValue = crudObject.get(formService.getMyForm().getLoginFkField());
+        oneDimPageService.validateOwnership(
+                loginFkFieldValue,
+                loginController.isUserInRole(activeForm.getMyProject().getAdminRole()),
+                loginController.getLoggedUserDetail().getDbo(),
+                loginController.getLoggedUserDetail().getEimzaPersonels());
 
-        boolean ok = loginController.isUserInRole(formService.getMyForm().getMyProject().getAdminRole());
-        ok = ok || loginController.getLoggedUserDetail().getDbo().getObjectId().equals(loginFkFieldValue);
-
-        for (UserDetail.EimzaPersonel ep : loginController.getLoggedUserDetail().getEimzaPersonels()) {
-            if (ep.getDelegatingMember() != null && ep.getDelegatingMember().equals(loginFkFieldValue)) {
-                ok = true;
-                break;
-            }
-        }
-
-        if (!ok) {
-            //FIXME messagebundle
-            throw new UserException("Sisteme girş yapan kullanıcı yalnızca kendisine ait veri ekleyip değiştirebilir.");
+        String missingAttachmentField = oneDimPageService.findMissingRequiredAttachmentField(activeForm, listFileData);
+        if (missingAttachmentField != null) {
+            FacesContext.getCurrentInstance().addMessage(null, new FacesMessage(
+                    FacesMessage.SEVERITY_ERROR,
+                    MessageFormat.format("[{0}] {1}", missingAttachmentField, MessageBundleLoader.getMessage("requiredMessage")),
+                    "*"));
+            throw new UserException("Dosya Eksik, Lütfen Dosya Yükleyiniz.");
         }
 
         Document operatedObject = new Document(crudObject);
+        ctrlService.checkRecordConverterValueType(operatedObject, activeForm);
+        operatedObject = repositoryService.expandCrudObject(activeForm, operatedObject);
 
-        FacesContext facesContext = FacesContext.getCurrentInstance();
-        HttpServletRequest request = (HttpServletRequest) facesContext.getExternalContext().getRequest();
-        String sessionId = ((HttpSession) facesContext.getExternalContext().getSession(false)).getId();
-
-        ObjectId returnID = saveOneDimensionObject(operatedObject, loginMB.getLoggedUserDetail().getUsername(), formService.getMyForm(), request.getRemoteAddr(), sessionId);
-        crudObject.put(STATE, "saved");
-
-        return returnID;
-    }
-
-    private ObjectId saveOneDimensionObject(Document operatedObject, String username, FmsForm myForm, String ip, String sessionId) throws MessagingException, NullNotExpectedException, FormConfigException, UserException {
-
-        FmsForm inode = (FmsForm) operatedObject.get(INODE);
-        operatedObject.remove(INODE);//just to sutisfy the icefaces
-        if (inode == null) {
-            inode = myForm;
-        }
-
-        ctrlService.checkRecordConverterValueType(operatedObject, myForm);
-
-        chekAttachedFiles(myForm);
-
-        operatedObject = repositoryService.expandCrudObject(myForm, operatedObject);
-
-        operatedObject.put(OPERATOR_LDAP_UID, username);
-        operatedObject.put(FORMS, myForm.getForm());
-
-        if (myForm.getFindAndSaveFilter() != null) {
-            operatedObject.putAll(myForm.getFindAndSaveFilter());
-        }
-
-        Document uysAdditionalMetaData = (Document) operatedObject.get(ADMIN_METADATA);
-        if (uysAdditionalMetaData == null) {
-            uysAdditionalMetaData = new Document();
-            operatedObject.put(ADMIN_METADATA, uysAdditionalMetaData);
-            uysAdditionalMetaData.put(CREATE_USER, username);
-            uysAdditionalMetaData.put(CREATE_DATE, new Date());
-            uysAdditionalMetaData.put(CREATE_SESSIONID, sessionId);
-        } else {
-            uysAdditionalMetaData.put(UPDATE_DATE, new Date());
-            uysAdditionalMetaData.put(UPDATE_USER, username);
-        }
-
-        for (MyField myField : inode.getAutosetFields()) {
-            Object value = operatedObject.get(myField.getKey());
-            if (value == null) {
-                operatedObject.put(myField.getKey(), filterService.getTableFilterCurrent().get(myField.getKey()));
-            }
-        }
-
-        for (String fieldKey : operatedObject.keySet()) {
-            MyField fieldStriucture = myForm.getField(fieldKey);
-            if (fieldStriucture == null) {
-                continue;
-            }
-            Object fieldValue = operatedObject.get(fieldKey);
-            Object defaultValue = fieldStriucture.getDefaultValue();
-            if (defaultValue != null && (fieldValue == null || "".equals(fieldValue))) {
-                operatedObject.put(fieldKey, defaultValue);
-            }
-        }
-
-        for (String fieldKey : myForm.getFieldsKeySet()) {
-            MyField myField = myForm.getField(fieldKey);
+        for (String fieldKey : activeForm.getFieldsKeySet()) {
+            MyField myField = activeForm.getField(fieldKey);
             if (myField.getCalculateOnSave()) {
                 operatedObject.put(fieldKey, calcService.calculateValue(operatedObject, myField, FacesContext.getCurrentInstance()));
             }
         }
 
-        String operatorLdapUID = username;
+        FacesContext facesContext = FacesContext.getCurrentInstance();
+        HttpServletRequest request = (HttpServletRequest) facesContext.getExternalContext().getRequest();
+        String sessionId = ((HttpSession) facesContext.getExternalContext().getSession(false)).getId();
+        String username = loginMB.getLoggedUserDetail().getUsername();
 
-        Document result;
+        OneDimPageService.PersistResult persistResult = oneDimPageService.persistOneDimensionRecord(
+                operatedObject,
+                activeForm,
+                filterService.getTableFilterCurrent(),
+                username,
+                request.getRemoteAddr(),
+                sessionId,
+                enableHistoryOnSave,
+                listFileData,
+                baseService.getProperties().getUploadTable());
 
-        if (operatedObject.get(MONGO_ID) != null) {
-
-            Bson query = Filters.eq(MONGO_ID, operatedObject.get(MONGO_ID));
-
-            mongoDbUtil.updateOne(inode.getDb(), inode.getTable(), query, operatedObject);
-
-            result = mongoDbUtil.findOne(inode.getDb(), inode.getTable(), query);
-        } else {
-            // still no way to get the just inserted object id. 
-            // we dont wont to create id on java side. we want to leave this job to mongodb.
-            // for ease retrieving the just inserted object we add an additonal retrieve InsertId to object
-            // it can be easly removed later.
-
-            String toBeRetrivedValue = String.format("s:%s_r:%s_t:%s_u:%s_c:%s", sessionId,//
-                    new RandomString(32).nextString(),//
-                    new Date().getTime(),//
-                    username,//
-                    myForm.getTable());
-
-            Document record = new Document(operatedObject).append(UYS_EASY_FIND_KEY, toBeRetrivedValue);
-
-            try {
-                mongoDbUtil.insertOne(inode.getDb(), inode.getTable(), record);
-            } catch (MongoWriteException ex) {
-                throw new FormConfigException(ex.getMessage(), ex);
-            }
-
-            result = mongoDbUtil.findOne(inode.getDb(), inode.getTable(), new Document(UYS_EASY_FIND_KEY, toBeRetrivedValue));
-
-            operatedObject.append(MONGO_ID, record.get(MONGO_ID));
-
-        }
-
-        for (String fieldKey : myForm.getFieldsKeySet()) {
-            MyField myField = myForm.getField(fieldKey);
-            if (myField.getCalculateAfterSave()) {
-                result.put(fieldKey, calcService.calculateValue(operatedObject, myField, FacesContext.getCurrentInstance()));
-            }
-        }
-
-        if (enableHistoryOnSave) {
-            try {
-                MongoDbVersion.instance(mongoDbUtil).archive(//
-                        inode.getDb(),//
-                        inode.getVersionCollection(),//
-                        myForm.getKey(),//
-                        result, //
-                        ip, //
-                        operatorLdapUID,//
-                        inode.getVersionFields());
-            } catch (Exception ex) {
-                logger.error("error occured", ex);
-            }
-        }
-
-        //begin : provide uploaded file relation
-        if (!listFileData.isEmpty()) {
-            List<ObjectId> listOfFileIDs = new ArrayList<>();
-
-            for (Map fileMetaData : listFileData) {
-                Object idValue = fileMetaData.get(FILE_ID);
-
-                if (idValue instanceof String s && ObjectId.isValid(s)) {
-                    listOfFileIDs.add(new ObjectId(s));
-                } else {
-                    throw new IllegalArgumentException(FILE_ID + " is resolved to empty.");
+        Document result = persistResult.savedDocument();
+        if (result != null) {
+            for (String fieldKey : activeForm.getFieldsKeySet()) {
+                MyField myField = activeForm.getField(fieldKey);
+                if (myField.getCalculateAfterSave()) {
+                    result.put(fieldKey, calcService.calculateValue(operatedObject, myField, FacesContext.getCurrentInstance()));
                 }
             }
-
-            mongoDbUtil.updateMany(baseService.getProperties().getUploadTable(), "fs.files", new Document(MONGO_ID, new Document(DOLAR_IN, listOfFileIDs)), new Document(METADATA_CRUD_OBJECT_ID, result.get(MONGO_ID)));
-
-            if ("iondb".equals(myForm.getDb()) && !myForm.isHasAttachedFiles()) {
-                /*
-                 eimza bidirim formlarında 
-                 eğer formun eki ajax olarak schemadan kaldırıldıysa
-                 kayderken daha önceden eklenen ekleri sil. aksi takdirde bunlar eimzaya yansıyor
-                 */
-
-                mongoDbUtil.removeFile(baseService.getProperties().getUploadTable(), new BasicDBObject().append(METADATA_CRUD_OBJECT_ID, result.get(MONGO_ID))//
-                        .append("metadata.username", username));
-            }
         }
-        //end : provide uploaded file relation
 
         try {
-            PostSaveResult postSaveResult = repositoryService.runEventPostSave(operatedObject, formService.getMyForm(), crudObject);
+            PostSaveResult postSaveResult = repositoryService.runEventPostSave(operatedObject, activeForm, crudObject);
             if (postSaveResult.getMsg() != null) {
                 String msg;
                 if (PostSaveResult.MSG.equals(postSaveResult.getMsg()) || "verileriniz.kaydedildi".equals(postSaveResult.getMsg())) {
-                    FmsForm form = formService != null ? formService.getMyForm() : null;
-                    msg = (form != null && form.getName() != null && !form.getName().isBlank()) ? MessageBundleLoader.getMessage("form.kaydedildi", form.getName()) : MessageBundleLoader.getMessage("verileriniz.kaydedildi");
+                    msg = (activeForm.getName() != null && !activeForm.getName().isBlank())
+                            ? MessageBundleLoader.getMessage("form.kaydedildi", activeForm.getName())
+                            : MessageBundleLoader.getMessage("verileriniz.kaydedildi");
                 } else {
                     msg = postSaveResult.getMsg();
                 }
@@ -848,11 +606,11 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
             }
         } catch (Exception ex) {
             logger.error("error occured", ex);
-            dialogController.showPopupError(ex.toString());
+            dialogController.showPopupError("Kaydetme işlemi sırasında bir hata oluştu.");
         }
 
-        if (formService.getMyForm().getMyNotifies() != null) {
-            for (MyNotifies myNotifies : formService.getMyForm().getMyNotifies().getList()) {
+        if (activeForm.getMyNotifies() != null) {
+            for (MyNotifies myNotifies : activeForm.getMyNotifies().getList()) {
                 myNotifies.reEnable(crudObject);
                 myNotifies.reTo(crudObject);
                 myNotifies.reSubject(crudObject);
@@ -863,69 +621,35 @@ public class CrudOneDim implements ValueChangeListener, Serializable {
             }
         }
 
-        return (ObjectId) result.get(MONGO_ID);
-    }
-
-    private void chekAttachedFiles(FmsForm myForm) throws UserException {
-        if (myForm.isHasAttachedFiles() && (listFileData == null || listFileData.isEmpty())) {
-            for (MyField field : myForm.getFields().values()) {
-                if (field.isRequired() && ComponentType.inputFile.name().equals(field.getComponentType())) {
-                    FacesMessage facesMessageRequired = new FacesMessage(//
-                            FacesMessage.SEVERITY_ERROR, //
-                            MessageFormat.format("[{0}] {1}", field.getShortName(), MessageBundleLoader.getMessage("requiredMessage")),//
-                            "*");
-                    FacesContext.getCurrentInstance().addMessage(null, facesMessageRequired);
-                    throw new UserException("Dosya Eksik, Lütfen Dosya Yükleyiniz.");
-                }
-            }
-        }
+        crudObject.put(STATE, "saved");
+        return persistResult.recordId();
     }
 
     public void upload(FileUploadEvent event) {
         uploadedFile = event.getFile();
 
         try {
-            switch (WRITE_TO) {
-                case "GRIDFS_DB" -> {
-                    Document metadata = new Document();
-                    // null points to the fact that this record(file) is not related yet.
-                    // we will use this NULL state during the search over all other forms
-                    ObjectId crudObjectId = null;
-                    if (crudObject.get(MONGO_ID) instanceof ObjectId objectId) {
-                        crudObjectId = objectId;
-                    }
-                    metadata.put(CRUD_OBJECT_ID, crudObjectId);
-                    metadata.put(SELECT_FORM_KEY, formService.getMyForm().getKey());
-                    metadata.put("selectFormName", formService.getMyForm().getName());
-                    metadata.put("username", loginController.getLoggedUserDetail().getUsername());
-
-                    String uploadTable = baseService.getProperties().getUploadTable();
-
-                    String fileName = uploadedFile.getFileName();
-
-                    try (InputStream inputStream = uploadedFile.getInputStream()) {
-
-                        ObjectId fileId = mongoDbUtil.createFile(uploadTable, fileName, inputStream, metadata);
-
-                    }
-                }
-                case "FILESISTEM" -> {
-                }
-                case "FILESISTEM_AND_DATABASE" -> {
-                }
-                default -> {
+            if ("GRIDFS_DB".equals(WRITE_TO)) {
+                ObjectId crudObjectId = (crudObject.get(MONGO_ID) instanceof ObjectId objectId) ? objectId : null;
+                try (InputStream inputStream = uploadedFile.getInputStream()) {
+                    oneDimPageService.uploadFile(
+                            baseService.getProperties().getUploadTable(),
+                            uploadedFile.getFileName(),
+                            inputStream,
+                            crudObjectId,
+                            formService.getMyForm(),
+                            loginController.getLoggedUserDetail().getUsername());
                 }
             }
         } catch (Exception ex) {
             logger.error("error occured", ex);
-            dialogController.showPopupError(ex.toString());
+            dialogController.showPopupError("Dosya yükleme işlemi sırasında bir hata oluştu.");
         }
 
         refreshUploadedFileList();
-
     }
 
-    protected void addMessage(String componentId, String summary, String message, FacesMessage.Severity severity) {
+    public void addMessage(String componentId, String summary, String message, FacesMessage.Severity severity) {
         FacesContext.getCurrentInstance().addMessage(componentId, new FacesMessage(severity, summary, message));
     }
 
