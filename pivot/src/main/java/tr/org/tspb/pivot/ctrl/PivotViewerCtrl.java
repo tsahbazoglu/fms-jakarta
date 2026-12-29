@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import jakarta.faces.event.AjaxBehaviorEvent;
+import jakarta.inject.Inject;
 import org.bson.Document;
 import tr.org.tspb.common.pojo.CellMultiDimensionKey;
 
@@ -22,6 +23,7 @@ import tr.org.tspb.constants.exceptions.NullNotExpectedException;
 import tr.org.tspb.constants.exceptions.UserException;
 import tr.org.tspb.pivot.datamodel.PivotDataModel;
 import tr.org.tspb.pivot.datamodel.PivotDataModelReadonly;
+import tr.org.tspb.service.PivotEngineService;
 import tr.org.tspb.util.stereotype.MyController;
 
 /**
@@ -31,6 +33,9 @@ import tr.org.tspb.util.stereotype.MyController;
 @MyController
 @MyQualifier(myEnum = ViewerController.viewerPivot)
 public class PivotViewerCtrl extends PivotImpl {
+
+    @Inject
+    private PivotEngineService pivotEngineService;
 
     private MapConverter myMapConverter;
     private String calculateFormulaId;
@@ -86,7 +91,7 @@ public class PivotViewerCtrl extends PivotImpl {
         return null;
     }
 
-    private void refreshPivotData() throws NullNotExpectedException,
+    public void refreshPivotData() throws NullNotExpectedException,
             MongoOrmFailedException,
             MoreThenOneInListException, UserException, FormConfigException {
 
@@ -111,30 +116,10 @@ public class PivotViewerCtrl extends PivotImpl {
                 cellControl,
                 snapshotNullHandler);
 
-
-        if ("ume_form_02".equals(formService.getMyForm().
-                getKey())) {
-            List<Object> nestedHeaders = new ArrayList<>();
-            Map map = new HashMap<>();
-            map.put("label", "T.C. Vatandaşı");
-            map.put("colspan", "2");
-            nestedHeaders.add(map);
-
-            map = new HashMap<>();
-            map.put("label", "Yabancı Uyruklu");
-            map.put("colspan", "2");
-            nestedHeaders.add(map);
-
-            map = new HashMap<>();
-            map.put("label", "-");
-            nestedHeaders.add(map);
-
-            map = new HashMap<>();
-            map.put("label", "-");
-            nestedHeaders.add(map);
-
-            ((PivotDataModelReadonly) pivotDataModel).setNestedHeaders(
-                    nestedHeaders);
+        List<Object> nestedHeaders = pivotEngineService.buildNestedHeadersIfApplicable(
+                formService.getMyForm().getKey());
+        if (!nestedHeaders.isEmpty()) {
+            ((PivotDataModelReadonly) pivotDataModel).setNestedHeaders(nestedHeaders);
         }
 
         if (formService.getMyForm().
@@ -148,9 +133,8 @@ public class PivotViewerCtrl extends PivotImpl {
                     snapshotMapMultiDimension, pivotData, formService.
                             getMyForm(), getFilter());
 
-            snapshotNullHandler = mongoDbUtil.findOne(formService.getMyForm().
-                            getDb(), "snapshotNullHandler",
-                    new Document(getFilter()));
+            snapshotNullHandler = pivotEngineService.findSnapshotNullHandler(
+                    formService.getMyForm(), getFilter());
         }
 
     }
