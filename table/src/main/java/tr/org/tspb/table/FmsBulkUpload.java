@@ -246,65 +246,8 @@ public class FmsBulkUpload extends FmsTable implements Serializable {
             throw new NullNotExpectedException(tr.org.tspb.converter.props.MessageBundleLoader.getMessage("dosya.yukleme.i.slemi.yapilmamis"));
         }
 
-        if (formService.getMyForm().
-                getUploadMerge().
-                isInsert()) {
-            for (Document dbo : listOfToBeUpsert) {
-                dbo.putAll(uploadedMergeObject);
-                dbo.put(STYLE, "css-new");
-            }
-        } else if (formService.getMyForm().
-                getUploadMerge().
-                isUpdate()) {
-            for (Document dbo : listOfToBeUpsert) {
-
-                Document filter = new Document();
-
-                String loginFkFieldKey = formService.getMyForm().
-                        getLoginFkField();
-
-                filter.put(loginFkFieldKey, dbo.get(loginFkFieldKey));
-
-                filter.putAll(uploadedMergeObject);
-
-                Document record = mongoDbUtil.findOne(formService.getMyForm().
-                        getUploadMerge().
-                        getToDb(),
-                        formService.getMyForm().
-                                getUploadMerge().
-                                getToCollection(), filter);
-
-                dbo.putAll(uploadedMergeObject);
-                dbo.put(STYLE, record == null ? "css-new" : "css-update");
-            }
-        } else if (formService.getMyForm().
-                getUploadMerge().
-                isUpsert()) {
-            for (Document dbo : listOfToBeUpsert) {
-                dbo.putAll(uploadedMergeObject);
-                Document filter = new Document();
-                for (String key : formService.getMyForm().
-                        getUploadMerge().
-                        getUpsertFilterKeys()) {
-                    filter.put(key, dbo.get(key));
-                }
-                Document record = mongoDbUtil.findOne(
-                        formService.getMyForm().
-                                getUploadMerge().
-                                getToDb(),
-                        formService.getMyForm().
-                                getUploadMerge().
-                                getToCollection(),
-                        filter);
-                dbo.put(STYLE, record == null ? "css-new" : "css-update");
-            }
-        }
-
-        listOfToBeUpsertAsDocumentRecursive = new ArrayList<>();
-        for (Document dbo : listOfToBeUpsert) {
-            listOfToBeUpsertAsDocumentRecursive.add(mongoDbUtil.wrapIt(
-                    formService.getMyForm(), dbo));
-        }
+        listOfToBeUpsertAsDocumentRecursive = bulkUploadService.prepareAndWrapPreviewRows(
+                formService.getMyForm(), listOfToBeUpsert, uploadedMergeObject);
 
         Collections.sort(listOfToBeUpsertAsDocumentRecursive,
                 new Comparator<DocumentRecursive>() {
@@ -451,15 +394,11 @@ public class FmsBulkUpload extends FmsTable implements Serializable {
                             getOp() != null) {
 
                         try {
-                            Document commandResult = mongoDbUtil.runCommand(
-                                    formService.getMyForm().
-                                            getUploadMerge().
-                                            getToDb(),
-                                    excellColumnDef.getConverter().
-                                            getOp(), resolvedValue, memberType);
-
-                            resolvedValue = commandResult.get(RETVAL);
-
+                            resolvedValue = bulkUploadService.convertCellValueWithCommand(
+                                    formService.getMyForm().getUploadMerge().getToDb(),
+                                    excellColumnDef.getConverter().getOp(),
+                                    resolvedValue,
+                                    memberType);
                         } catch (Exception ex) {
                             throw new Exception(
                                     String.format(
@@ -467,20 +406,6 @@ public class FmsBulkUpload extends FmsTable implements Serializable {
                                             i + startrow, columnn, obtainedValue,
                                             excellColumnDef.getToMyField().
                                                     getName()));
-                        }
-
-                        if (resolvedValue instanceof Document) {
-
-                            Document resolvedValueDoc = (Document) resolvedValue;
-                            String type = resolvedValueDoc.getString(TYPE);
-                            switch (type) {
-                                case "objectid":
-                                    resolvedValue = new ObjectId(
-                                            resolvedValueDoc.getString(VALUE));
-                                    break;
-                                default:
-                                    break;
-                            }
                         }
                     }
 
@@ -520,19 +445,19 @@ public class FmsBulkUpload extends FmsTable implements Serializable {
 
     }
 
-    protected void showOKMessage(String okMessage) {
+    public void showOKMessage(String okMessage) {
         addMessage(null, MessageFormat.format("{0}", okMessage),
                 okMessage,
                 FacesMessage.SEVERITY_INFO);
     }
 
-    protected void showNOKMessage(String nokMessage) {
+    public void showNOKMessage(String nokMessage) {
         addMessage(null, MessageFormat.format("{0}", nokMessage),
                 nokMessage,
                 FacesMessage.SEVERITY_ERROR);
     }
 
-    protected void addMessage(String componentId, String summary, String message,
+    public void addMessage(String componentId, String summary, String message,
             FacesMessage.Severity severity) {
         FacesContext.getCurrentInstance().
                 addMessage(componentId, new FacesMessage(severity, summary,

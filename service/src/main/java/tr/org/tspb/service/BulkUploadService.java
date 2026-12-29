@@ -2,7 +2,12 @@ package tr.org.tspb.service;
 
 import static tr.org.tspb.constants.ProjectConstants.FORMS;
 import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
+import static tr.org.tspb.constants.ProjectConstants.RETVAL;
+import static tr.org.tspb.constants.ProjectConstants.STYLE;
+import static tr.org.tspb.constants.ProjectConstants.TYPE;
+import static tr.org.tspb.constants.ProjectConstants.VALUE;
 
+import com.mongodb.client.model.UpdateOptions;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.IOException;
@@ -19,9 +24,13 @@ import org.apache.poi.xssf.usermodel.XSSFRow;
 import org.apache.poi.xssf.usermodel.XSSFSheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.bson.Document;
+import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tr.org.tspb.constants.exceptions.NullNotExpectedException;
+import tr.org.tspb.datamodel.dao.FmsForm;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
+import tr.org.tspb.util.tools.DocumentRecursive;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
 /**
@@ -254,5 +263,73 @@ public class BulkUploadService {
             case BOOLEAN -> cell.getBooleanCellValue();
             default -> null;
         };
+    }
+
+    /**
+     * Marks each parsed upload row as {@code css-new} or {@code css-update} based on
+     * the form's {@code uploadMerge} configuration and wraps rows into {@link DocumentRecursive}.
+     */
+    public List<DocumentRecursive> prepareAndWrapPreviewRows(
+            FmsForm myForm,
+            List<Document> listOfToBeUpsert,
+            Map<String, Object> uploadedMergeObject) throws NullNotExpectedException {
+        if (myForm.getUploadMerge().isInsert()) {
+            for (Document dbo : listOfToBeUpsert) {
+                dbo.putAll(uploadedMergeObject);
+                dbo.put(STYLE, "css-new");
+            }
+        } else if (myForm.getUploadMerge().isUpdate()) {
+            String loginFkFieldKey = myForm.getLoginFkField();
+            for (Document dbo : listOfToBeUpsert) {
+                Document filter = new Document();
+                filter.put(loginFkFieldKey, dbo.get(loginFkFieldKey));
+                filter.putAll(uploadedMergeObject);
+                Document record = mongoDbUtil.findOne(
+                        myForm.getUploadMerge().getToDb(),
+                        myForm.getUploadMerge().getToCollection(),
+                        filter);
+                dbo.putAll(uploadedMergeObject);
+                dbo.put(STYLE, record == null ? "css-new" : "css-update");
+            }
+        } else if (myForm.getUploadMerge().isUpsert()) {
+            for (Document dbo : listOfToBeUpsert) {
+                dbo.putAll(uploadedMergeObject);
+                Document filter = new Document();
+                for (String key : myForm.getUploadMerge().getUpsertFilterKeys()) {
+                    filter.put(key, dbo.get(key));
+                }
+                Document record = mongoDbUtil.findOne(
+                        myForm.getUploadMerge().getToDb(),
+                        myForm.getUploadMerge().getToCollection(),
+                        filter);
+                dbo.put(STYLE, record == null ? "css-new" : "css-update");
+            }
+        }
+
+        List<DocumentRecursive> wrapped = new ArrayList<>(listOfToBeUpsert.size());
+        for (Document dbo : listOfToBeUpsert) {
+            wrapped.add(mongoDbUtil.wrapIt(myForm, dbo));
+        }
+        return wrapped;
+    }
+
+    /**
+     * Evaluates a MongoDB converter command for an uploaded Excel cell value and
+     * converts {@code type="objectid"} wrapper documents into {@link ObjectId}.
+     */
+    public Object convertCellValueWithCommand(String db, String op, Object value, String memberType) {
+        Document commandResult = mongoDbUtil.runCommand(db, op, value, memberType);
+        Object resolvedValue = commandResult != null ? commandResult.get(RETVAL) : null;
+        if (resolvedValue instanceof Document resolvedDoc && "objectid".equals(resolvedDoc.getString(TYPE))) {
+            return new ObjectId(resolvedDoc.getString(VALUE));
+        }
+        return resolvedValue;
+    }
+
+    /**
+     * Upserts a merged document into the target collection during multi-form bulk upload.
+     */
+    public void upsertMergedRow(String db, String collection, Document search, Document dbo) {
+        mongoDbUtil.updateMany(db, collection, search, dbo, new UpdateOptions().upsert(true));
     }
 }

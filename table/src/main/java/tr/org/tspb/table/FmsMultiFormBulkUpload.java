@@ -73,6 +73,8 @@ import tr.org.tspb.factory.qualifier.OgmCreatorQualifier;
 import tr.org.tspb.service.CalcService;
 import tr.org.tspb.service.CtrlService;
 import tr.org.tspb.service.FilterService;
+import tr.org.tspb.service.BulkUploadService;
+import tr.org.tspb.service.OneDimPageService;
 import tr.org.tspb.service.RepositoryService;
 import tr.org.tspb.util.crypt.RandomString;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
@@ -104,8 +106,10 @@ public class FmsMultiFormBulkUpload implements Serializable {
     protected DlgCtrl dialogController;
 
     @Inject
-    @KeepOpenQualifier
-    protected MongoDbUtilIntr mongoDbUtil;
+    private BulkUploadService bulkUploadService;
+
+    @Inject
+    private OneDimPageService oneDimPageService;
 
     @Inject
     @MyLoginQualifier
@@ -180,7 +184,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
         return tokens.getIfPresent(token) != null;
     }
 
-    private void resetForms() throws NullNotExpectedException,
+    public void resetForms() throws NullNotExpectedException,
             MongoOrmFailedException {
         MyProject myProject = uysApplicationMB.getProject("gyonadvd");
         myForm1 = repositoryService.getMyFormLarge(myProject, "varlik_turu_bir");
@@ -254,7 +258,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
     record BulkLoadTask(FmsForm form, List<Document> list) {
     }
 
-    private boolean isExcelFieldEmpty(String str) {
+    public boolean isExcelFieldEmpty(String str) {
         if (str == null) {
             return true;
         }
@@ -265,7 +269,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
     }
 
 
-    private void crossCheckOverAllLists() {
+    public void crossCheckOverAllLists() {
         // -------------------------------------------------------------------------
         // ==== [NAD403] GYO-NAD EXCEL 3 SAYFA (VARLIK 1, 2, 3) BOŞ OLMA KONTROLÜ (RAM SEVİYESİNDE)
         // -------------------------------------------------------------------------
@@ -477,7 +481,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
         return null;
     }
 
-    private Map<String, Document> loadAllSheets(List<BulkLoadTask> tasks) throws Exception {
+    public Map<String, Document> loadAllSheets(List<BulkLoadTask> tasks) throws Exception {
         Map<String, Document> allCollectUpdates = new HashMap<>();
 
         for (BulkLoadTask task : tasks) {
@@ -549,13 +553,11 @@ public class FmsMultiFormBulkUpload implements Serializable {
                     PreSaveResult preSaveResult = repositoryService.
                             runEventPreSaveV2(search, fmsForm, myMap);
                     if (!preSaveResult.isResult()) {
-                        mongoDbUtil
-                                .updateMany(
-                                        fmsForm.getUploadMerge().getToDb(),
-                                        fmsForm.getUploadMerge().getToCollection(),
-                                        search,
-                                        dbo,
-                                        new UpdateOptions().upsert(true));
+                        bulkUploadService.upsertMergedRow(
+                                fmsForm.getUploadMerge().getToDb(),
+                                fmsForm.getUploadMerge().getToCollection(),
+                                search,
+                                dbo);
 
                         String uniqueKey = String.format("m:%s|p:%s",
                                 search.get("member").toString(),
@@ -607,7 +609,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
         return collectUpdates;
     }
 
-    private void resetUpsertList() {
+    public void resetUpsertList() {
         listOfToBeUpsert1 = new ArrayList<>();
         listOfToBeUpsert2 = new ArrayList<>();
         listOfToBeUpsert3 = new ArrayList<>();
@@ -617,7 +619,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
         listOfToBeUpsert7 = new ArrayList<>();
     }
 
-    private void writeToList(StringBuilder sb, List<Document> listOfToBeUpsert,
+    public void writeToList(StringBuilder sb, List<Document> listOfToBeUpsert,
                              FmsForm myForm, XSSFWorkbook xssfWorkbook, int sheetNo)
             throws IOException, Exception {
 
@@ -687,7 +689,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
         }
     }
 
-    private boolean appendField(MyMerge myMerge, XSSFRow row, XSSFSheet sheet,
+    public boolean appendField(MyMerge myMerge, XSSFRow row, XSSFSheet sheet,
                                 int i, Document record, FmsForm myForm) throws Exception {
 
         XSSFCell cellll;
@@ -773,7 +775,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
         return true;
     }
 
-    private Object handleConverter(XSSFSheet sheet, int i, FmsForm myForm, ExcellColumnDef excellColumnDef,
+    public Object handleConverter(XSSFSheet sheet, int i, FmsForm myForm, ExcellColumnDef excellColumnDef,
                                    FmsWorkbookColumnConverter converter, int columnn, Object obtainedValue)
             throws Exception {
 
@@ -834,21 +836,8 @@ public class FmsMultiFormBulkUpload implements Serializable {
                 }
             } else if ("aggregate".equals(convertType)) {
                 String converterCode = excellColumnDef.getConverter().getOp();
-                Document commandResult = mongoDbUtil
-                        .runCommand(db, converterCode, obtainedValue, memberType);
-                resolvedValue = commandResult.get(RETVAL);
-                if (resolvedValue instanceof Document) {
-                    Document resolvedValueDoc = (Document) resolvedValue;
-                    String type = resolvedValueDoc.getString(TYPE);
-                    switch (type) {
-                        case "objectid":
-                            resolvedValue = new ObjectId(
-                                    resolvedValueDoc.getString(VALUE));
-                            break;
-                        default:
-                            break;
-                    }
-                }
+                resolvedValue = bulkUploadService.convertCellValueWithCommand(
+                        db, converterCode, obtainedValue, memberType);
             }
 
         } catch (Exception ex) {
@@ -895,26 +884,26 @@ public class FmsMultiFormBulkUpload implements Serializable {
         this.uploadedFile = uploadedFile;
     }
 
-    protected void showOKMessage(String okMessage) {
+    public void showOKMessage(String okMessage) {
         addMessage(null, MessageFormat.format("{0}", okMessage),
                 okMessage,
                 FacesMessage.SEVERITY_INFO);
     }
 
-    protected void showNOKMessage(String nokMessage) {
+    public void showNOKMessage(String nokMessage) {
         addMessage(null, MessageFormat.format("{0}", nokMessage),
                 nokMessage,
                 FacesMessage.SEVERITY_ERROR);
     }
 
-    protected void addMessage(String componentId, String summary, String message,
-                              FacesMessage.Severity severity) {
+    public void addMessage(String componentId, String summary, String message,
+                           FacesMessage.Severity severity) {
         FacesContext.getCurrentInstance().
                 addMessage(componentId, new FacesMessage(severity, summary,
                         message));
     }
 
-    private ObjectId saveObject(FmsForm myForm, LoginController loginMB,
+    public ObjectId saveObject(FmsForm myForm, LoginController loginMB,
                                 MyMap crudObject, FmsForm fmsForm)
             throws UserException, MessagingException, NullNotExpectedException,
             FormConfigException, MongoOrmFailedException {
@@ -968,7 +957,7 @@ public class FmsMultiFormBulkUpload implements Serializable {
         return returnID;
     }
 
-    private ObjectId saveOneDimensionObject(Document operatedObject,
+    public ObjectId saveOneDimensionObject(Document operatedObject,
                                             String username,
                                             FmsForm myForm, String ip, String sessionId)
             throws MessagingException, NullNotExpectedException,
@@ -1036,80 +1025,35 @@ public class FmsMultiFormBulkUpload implements Serializable {
             }
         }
 
-        String operatorLdapUID = username;
-
-        Document result;
-
-        if (operatedObject.get(MONGO_ID) != null) {
-
-            Bson query = Filters.eq(MONGO_ID, operatedObject.get(MONGO_ID));
-
-            mongoDbUtil.updateOne(inode.getDb(), inode.getTable(), query,
-                    operatedObject);
-
-            result = mongoDbUtil.findOne(inode.getDb(), inode.getTable(), query);
-        } else {
-            // still no way to get the just inserted object id.
-            // we dont wont to create id on java side. we want to leave this job to mongodb.
-            // for ease retrieving the just inserted object we add an additonal retrieve InsertId to object
-            // it can be easly removed later.
-
-            String toBeRetrivedValue = String.format("s:%s_r:%s_t:%s_u:%s_c:%s",
-                    sessionId,//
-                    new RandomString(32).nextString(),//
-                    new Date().getTime(),//
-                    username,//
-                    myForm.getTable()
-            );
-
-            Document record = new Document(operatedObject).append(
-                    UYS_EASY_FIND_KEY, toBeRetrivedValue);
-
-            try {
-
-                for (String key : record.keySet()) {
-                    if (record.get(key) instanceof Object[]) {
-                        Object[] multiValues = (Object[]) record.get(key);
-                        List<String> list = new ArrayList<>();
-                        for (Object obj : multiValues) {
-                            list.add(obj.toString());
-                        }
-                        record.put(key, list);
-                    }
+        for (String key : new ArrayList<>(operatedObject.keySet())) {
+            if (operatedObject.get(key) instanceof Object[] multiValues) {
+                List<String> list = new ArrayList<>(multiValues.length);
+                for (Object obj : multiValues) {
+                    list.add(obj.toString());
                 }
-                mongoDbUtil.insertOne(inode.getDb(), inode.getTable(), record);
-            } catch (MongoWriteException ex) {
-                throw new FormConfigException(ex.getMessage(), ex);
-            }
-
-            result = mongoDbUtil.findOne(inode.getDb(), inode.getTable(),
-                    new Document(UYS_EASY_FIND_KEY, toBeRetrivedValue));
-
-            operatedObject.append(MONGO_ID, record.get(MONGO_ID));
-
-        }
-
-        for (String fieldKey : myForm.getFieldsKeySet()) {
-            MyField myField = myForm.getField(fieldKey);
-            if (myField.getCalculateAfterSave()) {
-                result.put(fieldKey, calcService.calculateValue(operatedObject,
-                        myField, FacesContext.getCurrentInstance()));
+                operatedObject.put(key, list);
             }
         }
 
-        if (enableHistoryOnSave) {
-            try {
-                MongoDbVersion.instance(mongoDbUtil).
-                        archive(//
-                                inode.getDb(),//
-                                inode.getVersionCollection(),//
-                                myForm.getKey(),//
-                                result, //
-                                ip, //
-                                operatorLdapUID,//
-                                inode.getVersionFields());
-            } catch (Exception ex) {
-                logger.error("error occured", ex);
+        OneDimPageService.PersistResult persistResult = oneDimPageService.persistOneDimensionRecord(
+                operatedObject,
+                myForm,
+                filterService.getTableFilterCurrent(),
+                username,
+                ip,
+                sessionId,
+                enableHistoryOnSave,
+                null,
+                baseService.getProperties().getUploadTable());
+
+        Document result = persistResult.savedDocument();
+        if (result != null) {
+            for (String fieldKey : myForm.getFieldsKeySet()) {
+                MyField myField = myForm.getField(fieldKey);
+                if (myField.getCalculateAfterSave()) {
+                    result.put(fieldKey, calcService.calculateValue(operatedObject,
+                            myField, FacesContext.getCurrentInstance()));
+                }
             }
         }
 
