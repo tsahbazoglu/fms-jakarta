@@ -2,11 +2,14 @@ package tr.org.tspb.web.service;
 
 import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
 
+import com.mongodb.client.model.Filters;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.bson.Document;
 import org.bson.types.ObjectId;
@@ -152,6 +155,20 @@ public class FreeDesignService {
                     "Dosya silme işlemi sırasında bir hata oluştu.",
                     ex);
         }
+    }
+
+    public List<Document> searchCommonMembers(String query, int limit) {
+        if (query != null && !query.isEmpty()) {
+            List<Document> docs = mongoDbUtil.find(
+                    "uysdb",
+                    "common",
+                    Filters.regex("name", query.toUpperCase(new Locale("tr", "TR")), "i"),
+                    null,
+                    limit);
+            return docs != null ? docs : Collections.emptyList();
+        }
+        List<Document> docs = mongoDbUtil.find("uysdb", "common", new Document(), null, limit);
+        return docs != null ? docs : Collections.emptyList();
     }
 
     private FormDefinitionDto resolveAuthorizedForm(String projectKey, String formKey, Collection<String> roles) {

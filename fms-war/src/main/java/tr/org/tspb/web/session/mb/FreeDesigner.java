@@ -1,6 +1,5 @@
 package tr.org.tspb.web.session.mb;
 
-import com.mongodb.client.model.Filters;
 import jakarta.faces.application.FacesMessage;
 import tr.org.tspb.constants.exceptions.FormConfigException;
 import tr.org.tspb.util.service.DlgCtrl;
@@ -119,26 +118,13 @@ public class FreeDesigner implements Serializable {
 
     public List<PlainRecord> completeMethod(String query) {
         List<PlainRecord> plainRecords = new ArrayList<>();
-        List<DocumentRecursive> list;
-
-        if (query != null && !query.isEmpty()) {
-            list = repositoryService
-                    .findList("uysdb", "common", null,
-                            Filters.regex(NAME, query.toUpperCase(new Locale(
-                                    "tr", "TR")), "i"), 10);
-        } else {
-            list = repositoryService.findList("uysdb", "common", null,
-                    new Document(), 10);
-        }
+        List<Document> list = freeDesignService.searchCommonMembers(query, 10);
 
         plainRecords.add(PlainRecordData.getNullPlainRecord());
 
-        for (DocumentRecursive documentRecursive : list) {
-            plainRecords
-                    .add(PlainRecordData
-                            .getPlainRecord(new SelectItem(documentRecursive.
-                                    get(MONGO_ID), (String) documentRecursive.
-                                    get(NAME))));
+        for (Document doc : list) {
+            plainRecords.add(PlainRecordData.getPlainRecord(
+                    new SelectItem(doc.get(MONGO_ID), (String) doc.get(NAME))));
         }
         return plainRecords;
     }
@@ -194,7 +180,7 @@ public class FreeDesigner implements Serializable {
                 record, selectedForm, appScopeSrvCtrl.memberCacheNameById());
     }
 
-    private void refreshLazy() {
+    public void refreshLazy() {
 
         myRecords = new LazyDataModel<MyRecord>() {
 
@@ -371,7 +357,7 @@ public class FreeDesigner implements Serializable {
         return null;
     }
 
-    private void refreshUploadedFileList() {
+    public void refreshUploadedFileList() {
         if (myRecord != null) {
             listFileData = repositoryService.findGridFsFileList(myRecord.
                     getMongoIdAsString());
@@ -421,7 +407,7 @@ public class FreeDesigner implements Serializable {
         this.toBeDeletedFileID = toBeDeletedFileID;
     }
 
-    private List<MyLicense> wrap(List<MyLicense> list) {
+    public List<MyLicense> wrap(List<MyLicense> list) {
 
         List<MyLicense> wrappedListOfMyLicense = new ArrayList<>();
 
