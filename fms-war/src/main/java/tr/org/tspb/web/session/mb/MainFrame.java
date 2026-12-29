@@ -400,7 +400,7 @@ public class MainFrame implements Serializable {
         return null;
     }
 
-    private boolean makeDecision() {
+    public boolean makeDecision() {
         return true;
     }
 
@@ -495,7 +495,7 @@ public class MainFrame implements Serializable {
         }
     }
 
-    private void figureOutProject(String projectKey, String upperNodeKey)
+    public void figureOutProject(String projectKey, String upperNodeKey)
             throws NullNotExpectedException, RuntimeException,
             FormConfigException, UserException {
 
@@ -907,7 +907,7 @@ public class MainFrame implements Serializable {
 
     }
 
-    private void createFreeForm2(FmsForm myFormXs, String formKey) throws
+    public void createFreeForm2(FmsForm myFormXs, String formKey) throws
             MongoOrmFailedException, NullNotExpectedException, FormConfigException {
         filterService.createBaseFilter(myFormXs);
         FmsForm myFormLarge = repositoryService
@@ -929,7 +929,7 @@ public class MainFrame implements Serializable {
         freeDesigner.init(myFormLarge);
     }
 
-    private void createFreeForm(FmsForm myFormXs, String formKey) throws
+    public void createFreeForm(FmsForm myFormXs, String formKey) throws
             NullNotExpectedException, MongoOrmFailedException, FormConfigException {
 
         filterService.createBaseFilter(myFormXs);
@@ -954,7 +954,7 @@ public class MainFrame implements Serializable {
         formService.setMyForm(myFormLarge);
     }
 
-    private void createPageForm(FmsForm myFormXs) throws MongoOrmFailedException,
+    public void createPageForm(FmsForm myFormXs) throws MongoOrmFailedException,
             NullNotExpectedException, MongoOrmFailedException, Exception {
 
         filterService.createBaseFilter(myFormXs);
@@ -1004,7 +1004,7 @@ public class MainFrame implements Serializable {
 
     }
 
-    private void figureOutHistoryPositionStyle() {
+    public void figureOutHistoryPositionStyle() {
         switch (historyPositionColumns) {
             case 1:
                 positionStyle = "VTopHLeftW100pNowrap,VTopHLeftW100pNowrap";
@@ -1015,7 +1015,7 @@ public class MainFrame implements Serializable {
         }
     }
 
-    private void createTableForm(FmsForm myFormXs)
+    public void createTableForm(FmsForm myFormXs)
             throws NullNotExpectedException, MongoOrmFailedException, Exception {
 
         filterService.createBaseFilter(myFormXs);
@@ -1076,7 +1076,7 @@ public class MainFrame implements Serializable {
 
     }
 
-    private void createPivotForm(FmsForm fmsForm) throws Exception {
+    public void createPivotForm(FmsForm fmsForm) throws Exception {
 
         filterService.createBaseFilter(fmsForm);
 
@@ -1128,7 +1128,7 @@ public class MainFrame implements Serializable {
 
     }
 
-    private void readFiles() {
+    public void readFiles() {
         try {
             List<Map> lists = new ArrayList<>();
             for (ExportFileDto dto : exportFileService.listExportFiles()) {

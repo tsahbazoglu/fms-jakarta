@@ -89,14 +89,14 @@ public class ImporController implements Serializable {
         return null;
     }
 
-    protected void showNOKMessage(String nokMessage) {
+    public void showNOKMessage(String nokMessage) {
         addMessage(null,
                 MessageFormat.format("{0}", nokMessage),
                 nokMessage,
                 FacesMessage.SEVERITY_ERROR);
     }
 
-    protected void addMessage(String componentId, String summary, String message, FacesMessage.Severity severity) {
+    public void addMessage(String componentId, String summary, String message, FacesMessage.Severity severity) {
         FacesContext fc = FacesContext.getCurrentInstance();
         if (fc != null) {
             fc.addMessage(componentId, new FacesMessage(severity, summary, message));

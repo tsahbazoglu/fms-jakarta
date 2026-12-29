@@ -41,7 +41,7 @@ public class MasakMB implements Serializable {
     protected DlgCtrl dialogController;
 
     @PostConstruct
-    private void init() {
+    public void init() {
         risks = new ArrayList<>();
         for (MasakRiskService.RiskCatalogItem item : masakRiskService.getRiskCatalog()) {
             risks.add(item.isCategoryHeader()
@@ -113,7 +113,7 @@ public class MasakMB implements Serializable {
         this.selectedRisk = selectedRisk;
     }
 
-    private void resetTedbirler() {
+    public void resetTedbirler() {
         for (Tedbir tedbir : tedbirs) {
             tedbir.setCheck(false);
             tedbir.setKontrolTipi(null);
@@ -121,7 +121,7 @@ public class MasakMB implements Serializable {
         }
     }
 
-    private void resetRisks() {
+    public void resetRisks() {
         for (Risk risk : risks) {
             risk.setExist(false);
             risk.setObjectId(null);

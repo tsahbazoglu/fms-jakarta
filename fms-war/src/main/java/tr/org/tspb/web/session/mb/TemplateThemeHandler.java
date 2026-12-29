@@ -58,7 +58,7 @@ public class TemplateThemeHandler implements Serializable {
         }
     }
 
-    private void savePreferences() {
+    public void savePreferences() {
         String username = resolveUsername();
         if (username == null || username.isBlank()) {
             return;
@@ -76,7 +76,7 @@ public class TemplateThemeHandler implements Serializable {
         }
     }
 
-    private void applyDto(UserPreferencesDto dto) {
+    public void applyDto(UserPreferencesDto dto) {
         if (dto == null) {
             return;
         }
@@ -86,7 +86,7 @@ public class TemplateThemeHandler implements Serializable {
         this.language = dto.getLanguage();
     }
 
-    private String resolveUsername() {
+    public String resolveUsername() {
         if (userContext != null && userContext.isAuthenticated()) {
             return userContext.getUsername();
         }
@@ -96,7 +96,7 @@ public class TemplateThemeHandler implements Serializable {
         return null;
     }
 
-    private void addFacesMessage(FacesMessage.Severity severity, String summary) {
+    public void addFacesMessage(FacesMessage.Severity severity, String summary) {
         FacesContext fc = FacesContext.getCurrentInstance();
         if (fc != null) {
             fc.addMessage(null, new FacesMessage(severity, summary, null));

@@ -109,7 +109,7 @@ public class CrudFourDim implements Serializable {
         return null;
     }
 
-    private String resolveUsername() {
+    public String resolveUsername() {
         if (userContext != null && userContext.isAuthenticated()) {
             return userContext.getUsername();
         }
@@ -119,7 +119,7 @@ public class CrudFourDim implements Serializable {
         return null;
     }
 
-    private void addFacesMessage(FacesMessage.Severity severity, String summary) {
+    public void addFacesMessage(FacesMessage.Severity severity, String summary) {
         FacesContext fc = FacesContext.getCurrentInstance();
         if (fc != null) {
             fc.addMessage(null, new FacesMessage(severity, summary, null));

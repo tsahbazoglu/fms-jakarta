@@ -97,7 +97,7 @@ public class BulkCopyBean implements Serializable {
         }
     }
 
-    private void addFacesMessage(FacesContext context, FacesMessage.Severity severity, String summary, String detail) {
+    public void addFacesMessage(FacesContext context, FacesMessage.Severity severity, String summary, String detail) {
         if (context != null) {
             context.addMessage(null, new FacesMessage(severity, summary, detail));
         }

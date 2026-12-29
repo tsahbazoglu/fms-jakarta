@@ -38,7 +38,7 @@ public class FmsLabels implements Serializable {
         return messages;
     }
 
-    private String resolveLanguage() {
+    public String resolveLanguage() {
         return (themeHandler != null && themeHandler.getLanguage() != null)
                 ? themeHandler.getLanguage()
                 : "tr";
