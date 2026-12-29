@@ -118,10 +118,6 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
     private PaymentDoor paymentDoor;
 
     @Inject
-    @KeepOpenQualifier
-    private MongoDbUtilIntr mongoDbUtil;
-
-    @Inject
     @OgmCreatorQualifier
     private OgmCreatorIntr ogmCreator;
 
@@ -173,35 +169,13 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
             List<Map> list = new ArrayList<>();
 
             for (MyField myField : formService.getMyForm().getFields().values()) {
-                StringBuilder value = new StringBuilder();
+                String value = "";
                 if (getMyObject().containsKey(myField.getKey())) {
-
-                    Object obj = getMyObject().get(myField.getKey());
-
-                    if (myField.getMyconverter() instanceof SelectOneObjectIdConverter && obj instanceof ObjectId) {
-
-                        if (SelectOneObjectIdConverter.NULL_VALUE.equals(obj)) {
-                            value.append("Lütfen Seçiniz ...");
-                        } else {
-                            Document Document = mongoDbUtil.findOne(myField.getItemsAsMyItems().getDb(), myField.getItemsAsMyItems().getTable(), new Document(MONGO_ID, obj));
-
-                            if (Document == null) {
-                                value.append(String.format("no record regarding to %s", obj.toString()));
-                            } else {
-                                for (String key : myField.getItemsAsMyItems().getView()) {
-                                    value.append(Document.get(key).toString());
-                                    value.append(" - ");
-                                }
-                            }
-                        }
-                    } else {
-                        value.append(getMyObject().get(myField.getKey()).toString());
-                    }
-
+                    value = tableModifyService.resolveFieldDisplayValue(myField, getMyObject().get(myField.getKey()));
                 }
                 Map map = new HashMap();
                 map.put("key", myField.getName());
-                map.put("value", value.toString());
+                map.put("value", value);
                 list.add(map);
             }
 
@@ -335,7 +309,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
 
         try {
             if (formService.getMyForm().isJsonViewer()) {
-                Document document = mongoDbUtil.findOne(formService.getMyForm().getDb(), formService.getMyForm().getTable(), new BasicDBObject());
+                Document document = tableModifyService.findFirstDocument(formService.getMyForm());
 
 //                StringBuilder sb = new StringBuilder("= Form");
 //
@@ -476,8 +450,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
 
     public String getSelectedFormFuncNote() {
         if (formService.getMyForm().getName() != null && formService.getMyForm().getFuncNote() != null) {
-            Document commandResult = mongoDbUtil.findOne(formService.getMyForm().getDb(), formService.getMyForm().getFuncNote(), filterService.getTableFilterCurrent());
-            return commandResult.getString(RETVAL);
+            return tableModifyService.evaluateFormFuncNote(formService.getMyForm(), filterService.getTableFilterCurrent(), false);
         } else {
             return null;
         }
@@ -510,12 +483,9 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
             provideOverAllCrossCheck();
         } else {
 
-            Document query = new Document("status.code", "001");
-
-            query.append(PERIOD, filterService.getTableFilterCurrent().get(PERIOD));
-            query.append(TEMPLATE, filterService.getTableFilterCurrent().get(TEMPLATE));
-
-            List<Document> cursor = mongoDbUtil.find(UYSDB, "dataBankOrganizationStatus", query);
+            List<Document> cursor = tableModifyService.findDataBankOrgStatuses(
+                    filterService.getTableFilterCurrent().get(PERIOD),
+                    filterService.getTableFilterCurrent().get(TEMPLATE));
 
             int i = 0;
 
@@ -634,46 +604,8 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
     }
 
     public void callAdditionalAction(Document filter, TagActionsAction fmsAction) {
-
         ctrlService.init(formService.getMyForm().getMyProject().getConfigTable());
-
-        if (fmsAction.isEnable()) {
-            if (fmsAction.getActionFunc() != null) {
-                mongoDbUtil.runCommand(fmsAction.getDb(), fmsAction.getActionFunc(), filter, loginController.getRolesAsSet());
-            }
-
-            if (fmsAction.getOperations() != null) {
-
-                List<FmsCheck> fmsChecks = fmsAction.getCheckList();
-
-                Boolean ifcase = null;
-
-                if (fmsChecks != null) {
-                    for (FmsCheck fmsCheck : fmsChecks) {
-                        ifcase = (ifcase == null) ? fmsCheck.execute() : ifcase && fmsCheck.execute();
-                    }
-                }
-
-                for (TagActionsAction.Operation operation : fmsAction.getOperations()) {
-                    if (ifcase == null || operation.getIfcase() == ifcase) {
-                        switch (operation.getOp()) {
-                            case "upsert":
-                                mongoDbUtil.upsertOne(operation.getDb(), operation.getTable(), operation.getFilter(), operation.getSet());
-                                break;
-                            case "update":
-                                mongoDbUtil.updateMany(operation.getDb(), operation.getTable(), operation.getFilter(), operation.getSet());
-                                break;
-                            case "copy":
-                                Document doc = mongoDbUtil.findOne(operation.getDb(), operation.getTable(), operation.getFilter());
-                                doc.remove(MONGO_ID);
-                                crudObject.clear();
-                                crudObject.putAll(doc);
-                        }
-                    }
-                }
-
-            }
-        }
+        tableModifyService.executeAdditionalAction(fmsAction, filter, loginController.getRolesAsSet(), crudObject);
     }
 
     public String chooseEditor() {
@@ -987,17 +919,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
                     loginController.getLoggedUserDetail().getDbo(),
                     loginController.isUserInRole(currentForm.getMyProject().getAdminRole()));
 
-            for (MyField myField : formService.getMyForm().getFieldsAsList()) {
-
-                if (myField != null && myField.isAutoComplete()) {
-
-                    FmsFieldItems myItems = myField.getItemsAsMyItems();
-
-                    Document doc = mongoDbUtil.findOne(myItems.getDb(), myItems.getTable(), Filters.eq(MONGO_ID, myField.getKey()));
-
-                    crudObject.put(myField.getKey(), PlainRecordData.getPlainRecord(doc, myItems));
-                }
-            }
+            tableModifyService.populateAutoCompleteDefaults(currentForm, crudObject);
 
             formService.getMyForm().arrangeActions(loginController.getRoleMap(), filterService.getTableFilterCurrent(), crudObject);
 
@@ -1098,12 +1020,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
 
         fmsFlowCtrl.reset();
 
-        if (myForm.getUniqueIndexList() != null) {
-            for (Object obj : myForm.getUniqueIndexList()) {
-                Document dbo = (Document) obj;
-                mongoDbUtil.createIndexUnique(formService.getMyForm(), dbo);
-            }
-        }
+        tableModifyService.ensureUniqueIndexes(myForm);
 
         selectedFormMessages = new ArrayList<>();
 
@@ -1122,8 +1039,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
                 selectedFormMessages.add(formService.getMyForm().getReadOnlyNote());
             }
             if (formService.getMyForm().getFuncNote() != null) {
-                Document commandResult = mongoDbUtil.runCommand(formService.getMyForm().getDb(), formService.getMyForm().getFuncNote(), filter);
-                String commandResultValue = commandResult.getString(RETVAL);
+                String commandResultValue = tableModifyService.evaluateFormFuncNote(formService.getMyForm(), filter, true);
                 if (commandResultValue != null) {
                     selectedFormMessages.add(commandResultValue);
                 }
@@ -1156,97 +1072,15 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
     @Deprecated
     @Override
     public void processAction(ActionEvent ae) throws AbortProcessingException {
-        /*
-        armActionAtrrs();
-
-        String failMessage = (String) eventAttrs.get(FAIL_MESSAGE);
-        try {
-
-            //Only java native variables can be pass through jsf attributes
-            String successMessage = (String) eventAttrs.get(SUCCESS_MESSAGE);
-
-            TimeZone timeZone = TimeZone.getTimeZone("Asia/Istanbul");
-            SIMPLE_DATE_FORMAT__3.setTimeZone(timeZone);
-
-            String projectBasedPeriodColectionName = formService.getMyForm().getField(PERIOD).getItemsAsMyItems().getTable();
-
-            successMessage = String.format(successMessage, SIMPLE_DATE_FORMAT__3.format(new Date()),
-                    uysApplicationMB.getApplicationSearchResults(
-                            new Document()
-                                    .append(FORM_DB, formService.getMyForm().getDb())
-                                    .append(COLLECTION, projectBasedPeriodColectionName)
-                                    .append(FORMS, PERIOD)
-                                    .append(MONGO_ID, getSearchObjectValue(PERIOD))).get(0).get(NAME));
-
-            String myActionType = (String) eventAttrs.get(MY_ACTION_TYPE);
-            String javaFunc = (String) eventAttrs.get(JAVA_FUNC);
-            String code = (String) eventAttrs.get(MYACTION);
-
-            if (myActionType == null) {
-                if (code == null) {
-                    dialogController.showPopupWarning("Bu olay üzerinde eylem tanımlı değil.<br/>Sistem yöneticisi ile iletişime geçiniz.", MESSAGE_DIALOG);
-                } else {
-                    Document mySearchObject = repositoryService.expandCrudObject(formService.getMyForm(), getSearchObjectAsDbo());
-
-                    for (MyField myField : formService.getMyForm().getAutosetFields()) {
-                        if (mySearchObject.get(myField.getKey()) == null
-                                || SelectOneObjectIdConverter.NULL_VALUE.equals(mySearchObject.get(myField.getKey()))) {
-                            throw new Exception(
-                                    MessageFormat.format("arama kriterlerinde {0} belirsiz.", myField.getKey()));
-                        }
-                    }
-
-                    mongoDbUtil.runCommand(formService.getMyForm().getDb(), code, mySearchObject, null);
-
-                    putSearchObjectValue(PERIOD, SelectOneObjectIdConverter.NULL_VALUE);
-
-                    armActionAtrrs();
-
-                    MyActions myActions = ogmCreator
-                            .getMyActions(formService.getMyForm(), loginController.getRoleMap(),
-                                    filterService.getTableFilterCurrent(), loginController.getLoggedUserDetail());
-
-                    formService.getMyForm().initActions(myActions);
-
-                    actionSearchObject();
-
-                    dialogController.showPopupInfo(successMessage, MESSAGE_DIALOG);
-                }
-            } else if ("java".equals(myActionType)) {
-                Method method = this.getClass().getMethod(javaFunc, new Class[]{});
-                method.invoke(this, new Object[]{});
-            }
-        } catch (Exception ex) {
-            dialogController.showPopupInfo(failMessage, MESSAGE_DIALOG);
-        }
-         */
-
+        // Legacy action listener retired
     }
 
     public String norecord() {
 
         try {
             String successMessage = formService.getMyForm().getMyActions().getNorecordAction().getEnableResult().getSuccessMessage();
-
-            String code = formService.getMyForm().getMyActions().getNorecordAction().getEnableResult().getMyaction();
-            List<TagActionsAction.Operation> list = formService.getMyForm().getMyActions().getNorecordAction().getOperations();
-
-            if (code != null) {
-                Document mySearchObject = repositoryService.expandCrudObject(formService.getMyForm(), getSearchObjectAsDbo());
-
-                for (MyField myField : formService.getMyForm().getAutosetFields()) {
-                    if (mySearchObject.get(myField.getKey()) == null || SelectOneObjectIdConverter.NULL_VALUE.equals(mySearchObject.get(myField.getKey()))) {
-                        throw new Exception(MessageFormat.format("arama kriterlerinde {0} belirsiz.", myField.getKey()));
-                    }
-                }
-                mongoDbUtil.runCommand(formService.getMyForm().getDb(), code, mySearchObject, null);
-            } else if (list != null) {
-                for (TagActionsAction.Operation operation : list) {
-                    if (operation.getOp().equals("upsert")) {
-                        mongoDbUtil.upsertOne(operation.getDb(), operation.getTable(), operation.getFilter(), operation.getSet());
-                    }
-                }
-            }
+            Document expandedSearchObject = repositoryService.expandCrudObject(formService.getMyForm(), getSearchObjectAsDbo());
+            tableModifyService.executeNorecordAction(formService.getMyForm(), expandedSearchObject);
 
             resetActions();
 
@@ -1353,7 +1187,7 @@ public class TwoDimModifyCtrl extends FmsTable implements ActionListener {
                     List<ObjectId> sourceList;
 
                     if ((sourceList = (List<ObjectId>) crudObject.get(fieldStructure.getKey())) != null) {
-                        List<Document> docs = mongoDbUtil.find("elipsreisdb", "tedarikci", Filters.in("_id", sourceList));
+                        List<Document> docs = tableModifyService.findDocumentsByIds("elipsreisdb", "tedarikci", sourceList);
                         for (Document doc : docs) {
                             targetList.add(new SelectItem(doc.get("_id"), (String) doc.get("ad")));
                         }

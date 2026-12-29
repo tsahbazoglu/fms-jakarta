@@ -6,11 +6,16 @@ import static tr.org.tspb.constants.ProjectConstants.INODE;
 import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
 import static tr.org.tspb.constants.ProjectConstants.PERIOD;
 import static tr.org.tspb.constants.ProjectConstants.RETVAL;
+import static tr.org.tspb.constants.ProjectConstants.TEMPLATE;
+import static tr.org.tspb.constants.ProjectConstants.UYSDB;
 
+import com.mongodb.client.model.Filters;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.Serializable;
+import java.text.MessageFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,12 +26,17 @@ import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tr.org.tspb.constants.exceptions.NullNotExpectedException;
+import tr.org.tspb.converter.base.SelectOneObjectIdConverter;
 import tr.org.tspb.datamodel.dao.CtrlItems;
+import tr.org.tspb.datamodel.dao.FmsFieldItems;
 import tr.org.tspb.datamodel.dao.FmsForm;
 import tr.org.tspb.datamodel.dao.MyField;
 import tr.org.tspb.datamodel.dao.MyMap;
+import tr.org.tspb.datamodel.dp.nullobj.PlainRecordData;
 import tr.org.tspb.datamodel.pojo.MyConstraintFormula;
 import tr.org.tspb.datamodel.pojo.MyControlResult;
+import tr.org.tspb.datamodel.tags.FmsCheck;
+import tr.org.tspb.datamodel.dao.TagActionsAction;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
@@ -268,5 +278,182 @@ public class TableModifyService implements Serializable {
         }
 
         return "Kaydetme işlemi sırasında bir hata oluştu.";
+    }
+
+    /**
+     * Resolves a human-readable display string for a field value (used by PDF export).
+     */
+    public String resolveFieldDisplayValue(MyField myField, Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (myField.getMyconverter() instanceof SelectOneObjectIdConverter && value instanceof ObjectId) {
+            if (SelectOneObjectIdConverter.NULL_VALUE.equals(value)) {
+                return "Lütfen Seçiniz ...";
+            }
+            FmsFieldItems items = myField.getItemsAsMyItems();
+            Document doc = mongoDbUtil.findOne(items.getDb(), items.getTable(), new Document(MONGO_ID, value));
+            if (doc == null) {
+                return String.format("no record regarding to %s", value.toString());
+            }
+            StringBuilder sb = new StringBuilder();
+            for (String key : items.getView()) {
+                Object part = doc.get(key);
+                if (part != null) {
+                    sb.append(part.toString());
+                }
+                sb.append(" - ");
+            }
+            return sb.toString();
+        }
+        return value.toString();
+    }
+
+    /**
+     * Fetches the first document of the form's collection (used by JSON viewer mode).
+     */
+    public Document findFirstDocument(FmsForm myForm) {
+        if (myForm == null) {
+            return null;
+        }
+        return mongoDbUtil.findOne(myForm.getDb(), myForm.getTable(), new Document());
+    }
+
+    /**
+     * Evaluates a form's configured {@code funcNote} either via {@code findOne} or {@code runCommand}.
+     */
+    public String evaluateFormFuncNote(FmsForm myForm, Document filter, boolean viaCommand) {
+        if (myForm == null || myForm.getFuncNote() == null) {
+            return null;
+        }
+        Document commandResult = viaCommand
+                ? mongoDbUtil.runCommand(myForm.getDb(), myForm.getFuncNote(), filter)
+                : mongoDbUtil.findOne(myForm.getDb(), myForm.getFuncNote(), filter);
+        return commandResult != null ? commandResult.getString(RETVAL) : null;
+    }
+
+    /**
+     * Queries active organizations in {@code uysdb.dataBankOrganizationStatus} for cross-check batching.
+     */
+    public List<Document> findDataBankOrgStatuses(Object period, Object template) {
+        Document query = new Document("status.code", "001")
+                .append(PERIOD, period)
+                .append(TEMPLATE, template);
+        List<Document> result = mongoDbUtil.find(UYSDB, "dataBankOrganizationStatus", query);
+        return result != null ? result : Collections.emptyList();
+    }
+
+    /**
+     * Executes additional action hooks (command + conditional upsert/update/copy operations).
+     */
+    public void executeAdditionalAction(
+            TagActionsAction fmsAction,
+            Document filter,
+            Set<String> roles,
+            MyMap crudObject) {
+        if (fmsAction == null || !fmsAction.isEnable()) {
+            return;
+        }
+        if (fmsAction.getActionFunc() != null) {
+            mongoDbUtil.runCommand(fmsAction.getDb(), fmsAction.getActionFunc(), filter, roles);
+        }
+        if (fmsAction.getOperations() != null) {
+            List<FmsCheck> fmsChecks = fmsAction.getCheckList();
+            Boolean ifcase = null;
+            if (fmsChecks != null) {
+                for (FmsCheck fmsCheck : fmsChecks) {
+                    ifcase = (ifcase == null) ? fmsCheck.execute() : ifcase && fmsCheck.execute();
+                }
+            }
+            for (TagActionsAction.Operation operation : fmsAction.getOperations()) {
+                if (ifcase == null || operation.getIfcase() == ifcase) {
+                    switch (operation.getOp()) {
+                        case "upsert":
+                            mongoDbUtil.upsertOne(operation.getDb(), operation.getTable(), operation.getFilter(), operation.getSet());
+                            break;
+                        case "update":
+                            mongoDbUtil.updateMany(operation.getDb(), operation.getTable(), operation.getFilter(), operation.getSet());
+                            break;
+                        case "copy":
+                            Document doc = mongoDbUtil.findOne(operation.getDb(), operation.getTable(), operation.getFilter());
+                            if (doc != null && crudObject != null) {
+                                doc.remove(MONGO_ID);
+                                crudObject.clear();
+                                crudObject.putAll(doc);
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Populates autocomplete default records on a freshly initialized {@link MyMap}.
+     */
+    public void populateAutoCompleteDefaults(FmsForm myForm, MyMap crudObject) {
+        if (myForm == null || crudObject == null || myForm.getFieldsAsList() == null) {
+            return;
+        }
+        for (MyField myField : myForm.getFieldsAsList()) {
+            if (myField != null && myField.isAutoComplete()) {
+                FmsFieldItems myItems = myField.getItemsAsMyItems();
+                if (myItems != null) {
+                    Document doc = mongoDbUtil.findOne(myItems.getDb(), myItems.getTable(), Filters.eq(MONGO_ID, myField.getKey()));
+                    crudObject.put(myField.getKey(), PlainRecordData.getPlainRecord(doc, myItems));
+                }
+            }
+        }
+    }
+
+    /**
+     * Ensures all configured unique indexes exist for the form's MongoDB collection.
+     */
+    public void ensureUniqueIndexes(FmsForm myForm) {
+        if (myForm == null || myForm.getUniqueIndexList() == null) {
+            return;
+        }
+        for (Object obj : myForm.getUniqueIndexList()) {
+            if (obj instanceof Document dbo) {
+                mongoDbUtil.createIndexUnique(myForm, dbo);
+            }
+        }
+    }
+
+    /**
+     * Executes a form's {@code norecord} action (either command or upsert operations).
+     */
+    public void executeNorecordAction(FmsForm myForm, Document expandedSearchObject) throws Exception {
+        String code = myForm.getMyActions().getNorecordAction().getEnableResult().getMyaction();
+        List<TagActionsAction.Operation> list = myForm.getMyActions().getNorecordAction().getOperations();
+
+        if (code != null) {
+            for (MyField myField : myForm.getAutosetFields()) {
+                if (expandedSearchObject.get(myField.getKey()) == null
+                        || SelectOneObjectIdConverter.NULL_VALUE.equals(expandedSearchObject.get(myField.getKey()))) {
+                    throw new Exception(MessageFormat.format("arama kriterlerinde {0} belirsiz.", myField.getKey()));
+                }
+            }
+            mongoDbUtil.runCommand(myForm.getDb(), code, expandedSearchObject, null);
+        } else if (list != null) {
+            for (TagActionsAction.Operation operation : list) {
+                if ("upsert".equals(operation.getOp())) {
+                    mongoDbUtil.upsertOne(operation.getDb(), operation.getTable(), operation.getFilter(), operation.getSet());
+                }
+            }
+        }
+    }
+
+    /**
+     * Loads referenced chip documents by their {@link ObjectId}s.
+     */
+    public List<Document> findDocumentsByIds(String db, String collection, List<ObjectId> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Document> docs = mongoDbUtil.find(db, collection, Filters.in(MONGO_ID, ids));
+        return docs != null ? docs : Collections.emptyList();
     }
 }
