@@ -1,7 +1,5 @@
 package tr.org.tspb.common.services;
 
-import com.mongodb.client.model.Filters;
-
 import static tr.org.tspb.constants.ProjectConstants.*;
 
 import htmlflow.HtmlFlow;
@@ -46,8 +44,6 @@ import tr.org.tspb.datamodel.pojo.UserDetail;
 import tr.org.tspb.datamodel.pojo.html.HtmlCompany;
 import tr.org.tspb.datamodel.pojo.html.HtmlRole;
 import tr.org.tspb.datamodel.pojo.html.HtmlUsrDetail;
-import tr.org.tspb.util.qualifier.KeepOpenQualifier;
-import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
 /**
  *
@@ -70,8 +66,7 @@ public class LoginController implements Serializable {
     private Logger logger;
 
     @Inject
-    @KeepOpenQualifier
-    private MongoDbUtilIntr mongoDbUtil;
+    private UserProfileService userProfileService;
 
     @Inject
     private MyHtmlTemplates myHtmlTemplates;
@@ -129,7 +124,7 @@ public class LoginController implements Serializable {
     }
 
 
-    private UserDetail userDetail(String userID) {
+    public UserDetail userDetail(String userID) {
 
         UserDetail userDetail = new UserDetail();
 
@@ -141,7 +136,7 @@ public class LoginController implements Serializable {
         return userDetail;
     }
 
-    private void initUser(String jaasLoginUsername, HttpServletRequest request) {
+    public void initUser(String jaasLoginUsername, HttpServletRequest request) {
         if (jaasLoginUsername == null || jaasLoginUsername.trim().
                 isEmpty()) {
             logBaseInfo(request);
@@ -187,22 +182,11 @@ public class LoginController implements Serializable {
         String loginTable = baseService.getLoginTable();
         String loginUsernameField = baseService.getLoginUsernameField();
         String memberLookupKey = loggedUserDetail.getMemberLookupKey();
-        Document query = new Document(loginUsernameField, memberLookupKey);
 
-        Document memberDbo = mongoDbUtil.findUserOne(memberLookupKey);
+        DatabaseUser databaseUser = userProfileService.findAndStampLoginUser(
+                loginDB, loginTable, loginUsernameField, memberLookupKey, request.getRemoteAddr());
 
-        if (memberDbo == null && loginDB != null && loginTable != null && loginUsernameField != null) {
-            memberDbo = mongoDbUtil.findOne(loginDB, loginTable, query);
-        }
-
-        if (memberDbo != null) {
-            memberDbo.append("lastLoginTime", new Date());
-            memberDbo.append("lastLoginIP", request.getRemoteAddr());
-            mongoDbUtil.updateOne(loginDB, loginTable, query, memberDbo);
-
-            DatabaseUser databaseUser = new DatabaseUser(memberDbo,
-                    loginUsernameField);
-
+        if (databaseUser != null) {
             loggedUserDetail.initDatabaseUser(databaseUser);
             resolveDelegations(databaseUser);
         } else {
@@ -230,7 +214,7 @@ public class LoginController implements Serializable {
         return null;
     }
 
-    private void populateOidcClaims(UserDetail userDetail, HttpSession httpSession) {
+    public void populateOidcClaims(UserDetail userDetail, HttpSession httpSession) {
         if (userDetail == null || httpSession == null) {
             return;
         }
@@ -275,7 +259,7 @@ public class LoginController implements Serializable {
         }
     }
 
-    private String invokeStringGetter(Object target, String methodName) {
+    public String invokeStringGetter(Object target, String methodName) {
         try {
             Object val = target.getClass().getMethod(methodName).invoke(target);
             return val != null ? val.toString() : null;
@@ -284,7 +268,7 @@ public class LoginController implements Serializable {
         }
     }
 
-    private Map<?, ?> invokeRawClaimsGetter(Object target) {
+    public Map<?, ?> invokeRawClaimsGetter(Object target) {
         try {
             Object val = target.getClass().getMethod("getRawClaims").invoke(target);
             if (val instanceof Map) {
@@ -295,7 +279,7 @@ public class LoginController implements Serializable {
         return null;
     }
 
-    private String firstNonBlank(Map<?, ?> map, String... keys) {
+    public String firstNonBlank(Map<?, ?> map, String... keys) {
         for (String key : keys) {
             Object val = map.get(key);
             if (val != null && !val.toString().trim().isEmpty()) {
@@ -306,7 +290,7 @@ public class LoginController implements Serializable {
     }
 
 
-    private void logBaseInfo(HttpServletRequest request) {
+    public void logBaseInfo(HttpServletRequest request) {
         StringBuilder serverLog = new StringBuilder(
                 "uys app log : jaas login is success but jaasLoginUsername is null");
 
@@ -333,7 +317,7 @@ public class LoginController implements Serializable {
         }
     }
 
-    private void invalidateSession() {
+    public void invalidateSession() {
         HttpSession session = (HttpSession) FacesContext.getCurrentInstance().
                 getExternalContext().
                 getSession(false);
@@ -601,26 +585,15 @@ public class LoginController implements Serializable {
             return;
         }
 
-        List<Document> eimzaInfo = mongoDbUtil.find(delegateDB, delegateTable,
-                new Document(delegateInitialSearch)
-                        .append(delegatedField, member.getObjectId()));
-
-        List<UserDetail.EimzaPersonel> listofEligibale = new ArrayList<>();
-
-        for (Document delegationRecord : eimzaInfo) {
-            Document delegatedFieldRecord = mongoDbUtil.findOne(baseService.
-                            getLoginDB(),
-                    baseService.getLoginTable(),
-                    Filters.eq(MONGO_ID, delegationRecord.get(delegatedField,
-                            ObjectId.class)));
-
-            UserDetail.EimzaPersonel eimzaPersonel
-                    = new UserDetail().new EimzaPersonel(delegationRecord,
-                    delegatedFieldRecord, delegatedField,
-                    delegatingField);
-
-            listofEligibale.add(eimzaPersonel);
-        }
+        List<UserDetail.EimzaPersonel> listofEligibale = userProfileService.resolveDelegations(
+                member,
+                delegateDB,
+                delegateTable,
+                delegatedField,
+                delegatingField,
+                delegateInitialSearch,
+                baseService.getLoginDB(),
+                baseService.getLoginTable());
 
         loggedUserDetail.createEimzaPersonels(listofEligibale);
         loggedUserDetail.createLoginFkSearchMapInListOfValues(member.
