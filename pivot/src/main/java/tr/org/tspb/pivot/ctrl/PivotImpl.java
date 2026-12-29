@@ -38,11 +38,10 @@ import tr.org.tspb.common.services.LoginController;
 import tr.org.tspb.constants.exceptions.MongoOrmFailedException;
 import tr.org.tspb.service.DataService;
 import tr.org.tspb.service.FormService;
+import tr.org.tspb.service.PivotEngineService;
 import tr.org.tspb.util.service.DlgCtrl;
 import tr.org.tspb.datamodel.dao.MyFieldComparator;
 import tr.org.tspb.constants.exceptions.FormConfigException;
-import tr.org.tspb.util.qualifier.KeepOpenQualifier;
-import tr.org.tspb.util.tools.MongoDbUtilIntr;
 import tr.org.tspb.factory.cp.OgmCreatorIntr;
 import tr.org.tspb.factory.qualifier.OgmCreatorQualifier;
 
@@ -89,8 +88,7 @@ public abstract class PivotImpl implements Serializable, PivotApi {
     protected FormService formService;
 
     @Inject
-    @KeepOpenQualifier
-    protected MongoDbUtilIntr mongoDbUtil;
+    protected PivotEngineService pivotEngineService;
 
     @Inject
     @OgmCreatorQualifier
@@ -126,8 +124,8 @@ public abstract class PivotImpl implements Serializable, PivotApi {
      * @return
      * @throws Exception
      */
-    private List<MyField> createDimensionFieldItems(FmsForm myForm,
-                                                    MyField myField) throws MongoOrmFailedException, FormConfigException {
+    public List<MyField> createDimensionFieldItems(FmsForm myForm,
+                                                   MyField myField) throws MongoOrmFailedException, FormConfigException {
 
         StringBuilder sb = new StringBuilder();
         sb.append(myForm.getKey());
@@ -160,37 +158,7 @@ public abstract class PivotImpl implements Serializable, PivotApi {
             return listOfMap;
         }
 
-        Document enrichSearchObject = new Document(getFilter());
-
-        Object collectionName = myField.getItemsAsMyItems().
-                getTable();
-
-        if (collectionName instanceof Code) {
-            Document commandResult = mongoDbUtil
-                    .runCommand(myForm.getDb(), ((Code) collectionName).
-                            getCode(), enrichSearchObject, null);
-            collectionName = commandResult.get(RETVAL);
-        }
-
-        Document projection = myField.getItemsAsMyItems().
-                getQueryProjection();
-        if (projection != null) {
-            projection.put("converter", true);
-        }
-
-        List<Document> cursor = mongoDbUtil
-                .findProjectLookup(myForm.getDb(), (String) collectionName,
-                        mongoDbUtil.expandQuery(myField.getItemsAsMyItems().
-                                getEditQuery(), getFilter()),
-                        myField.getItemsAsMyItems().
-                                getSort(),
-                        myField.getItemsAsMyItems().
-                                getLimit(),
-                        projection,
-                        myField.getItemsAsMyItems().
-                                getLookup(),
-                        myField.getItemsAsMyItems().
-                                getResultProjection());
+        List<Document> cursor = pivotEngineService.findDimensionItemDocuments(myForm, myField, getFilter());
 
         List<String> listOfCode = new ArrayList<>();
 
@@ -266,9 +234,7 @@ public abstract class PivotImpl implements Serializable, PivotApi {
      */
     /*   DONT REMOVE  */
     public void refreshRowData(FmsForm myForm) {
-
-        Document dbo = mongoDbUtil.findOne(myForm.getDb(), myForm.getTable(),
-                new Document(getFilter()).append(FORMS, FIELDS_ROW));
+        Document dbo = pivotEngineService.findRowStatusDocument(myForm, getFilter());
 
         if (rowObject
                 == null) {
@@ -427,7 +393,7 @@ public abstract class PivotImpl implements Serializable, PivotApi {
      * @param myForm
      * @throws tr.org.tspb.constants.exceptions.MongoOrmFailedException
      */
-    protected void createDimensionIksIgrek(FmsForm myForm) throws
+    public void createDimensionIksIgrek(FmsForm myForm) throws
             MongoOrmFailedException, FormConfigException {
 
         mapOfMeasureField = new HashMap<>();
@@ -479,7 +445,7 @@ public abstract class PivotImpl implements Serializable, PivotApi {
      *
      * @param myForm
      */
-    protected void createDimensionZet(FmsForm myForm, boolean history) throws
+    public void createDimensionZet(FmsForm myForm, boolean history) throws
             FormConfigException {
 
         dimensionZet = new ArrayList<>();
@@ -626,7 +592,7 @@ public abstract class PivotImpl implements Serializable, PivotApi {
      * @param locale
      * @return
      */
-    private List<SelectItem> createSelectItems(List<Document> cursor,
+    public List<SelectItem> createSelectItems(List<Document> cursor,
                                                Document viewObject, Document sortObject, String labelStringFormat,
                                                boolean all, String locale) {
 

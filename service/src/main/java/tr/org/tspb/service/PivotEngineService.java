@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 import org.bson.Document;
 import org.bson.conversions.Bson;
+import org.bson.types.Code;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -432,6 +433,43 @@ public class PivotEngineService implements Serializable {
         nestedHeaders.add(map);
 
         return nestedHeaders;
+    }
+
+    /**
+     * Resolves and queries dimension item documents for a pivot axis field.
+     */
+    public List<Document> findDimensionItemDocuments(FmsForm myForm, MyField myField, Document filter) {
+        Object collectionName = myField.getItemsAsMyItems().getTable();
+        if (collectionName instanceof Code codeObj) {
+            Document commandResult = mongoDbUtil.runCommand(
+                    myForm.getDb(), codeObj.getCode(), new Document(filter), null);
+            collectionName = commandResult != null ? commandResult.get(RETVAL) : null;
+        }
+        Document projection = myField.getItemsAsMyItems().getQueryProjection();
+        if (projection != null) {
+            projection.put("converter", true);
+        }
+        List<Document> cursor = mongoDbUtil.findProjectLookup(
+                myForm.getDb(),
+                (String) collectionName,
+                mongoDbUtil.expandQuery(myField.getItemsAsMyItems().getEditQuery(), filter),
+                myField.getItemsAsMyItems().getSort(),
+                myField.getItemsAsMyItems().getLimit(),
+                projection,
+                myField.getItemsAsMyItems().getLookup(),
+                myField.getItemsAsMyItems().getResultProjection());
+        return cursor != null ? cursor : Collections.emptyList();
+    }
+
+    /**
+     * Loads the {@code fieldsRow} status document for a pivot form.
+     */
+    public Document findRowStatusDocument(FmsForm myForm, Document filter) {
+        if (myForm == null) {
+            return null;
+        }
+        return mongoDbUtil.findOne(myForm.getDb(), myForm.getTable(),
+                new Document(filter).append(FORMS, FIELDS_ROW));
     }
 
     /**

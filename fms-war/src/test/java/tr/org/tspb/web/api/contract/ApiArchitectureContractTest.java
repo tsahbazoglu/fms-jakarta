@@ -86,6 +86,9 @@ public class ApiArchitectureContractTest {
     );
 
     private static final List<String> MANAGED_BEAN_SOURCE_PATHS = Arrays.asList(
+            "table/src/main/java/tr/org/tspb/table/AbstractViewer.java",
+            "table/src/main/java/tr/org/tspb/table/FmsTableView.java",
+            "table/src/main/java/tr/org/tspb/table/FmsTable.java",
             "table/src/main/java/tr/org/tspb/table/TwoDimModifyCtrl.java",
             "table/src/main/java/tr/org/tspb/table/TwoDimViewCtrl.java",
             "table/src/main/java/tr/org/tspb/table/FmsBulkUpload.java",
@@ -94,9 +97,11 @@ public class ApiArchitectureContractTest {
             "table/src/main/java/tr/org/tspb/table/BulkCopyBean.java",
             "table/src/main/java/tr/org/tspb/table/EmailMB.java",
             "page/src/main/java/tr/org/tspb/page/CrudOneDim.java",
+            "pivot/src/main/java/tr/org/tspb/pivot/ctrl/PivotImpl.java",
             "pivot/src/main/java/tr/org/tspb/pivot/ctrl/PivotModifierCtrl.java",
             "pivot/src/main/java/tr/org/tspb/pivot/ctrl/PivotViewerCtrl.java",
             "pivot/src/main/java/tr/org/tspb/pivot/ctrl/PivotResave.java",
+            "pivot/src/main/java/tr/org/tspb/pivot/simple/ctrl/SimplePivotCtrlAdmin.java",
             "pivot/src/main/java/tr/org/tspb/pivot/simple/ctrl/SimplePivotCtrl.java",
             "workflow/src/main/java/tr/org/tspb/workflow/WorkFlowCtrl.java",
             "common/src/main/java/tr/org/tspb/common/services/LoginController.java",
