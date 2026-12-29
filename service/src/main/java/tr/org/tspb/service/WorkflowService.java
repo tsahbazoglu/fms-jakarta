@@ -10,11 +10,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tr.org.tspb.datamodel.pojo.MyCommandResult;
+import tr.org.tspb.datamodel.wf.MyRule;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
@@ -133,17 +136,43 @@ public class WorkflowService {
      * Parses a MongoDB command evaluation document into a {@link MyCommandResult}.
      */
     public MyCommandResult parseControlResult(Document commandResult) {
-        boolean result = false;
-        String msg = "";
-        if (commandResult != null) {
-            Object retval = commandResult.get(RETVAL);
-            if (retval instanceof Document doc) {
-                result = doc.getBoolean("result", false);
-                msg = doc.getString("msg");
-            } else if (retval instanceof Boolean b) {
-                result = b;
-            }
+        Object retval = commandResult != null ? commandResult.get(RETVAL) : null;
+        boolean result = Boolean.TRUE.equals(retval);
+        String msg = result ? "Kısıtlayıcı Kontrol Yok" : "Veri Eksikliğini Düzeltiniz";
+        if (retval instanceof Document doc) {
+            result = Boolean.TRUE.equals(doc.get("result"));
+            Object msgObj = doc.get("msg");
+            msg = msgObj != null ? msgObj.toString() : "";
         }
         return new MyCommandResult(result, msg);
+    }
+
+    /**
+     * Fetches a single record document by {@code _id} for workflow state inspection.
+     */
+    public Document findRecord(String db, String table, Object recordId) {
+        if (db == null || table == null || recordId == null) {
+            return null;
+        }
+        return mongoDbUtil.findOne(db, table, Filters.eq(MONGO_ID, recordId));
+    }
+
+    /**
+     * Evaluates a workflow rule's MongoDB control function against the record and caller roles.
+     */
+    public MyCommandResult evaluateRuleCommand(MyRule myRule, Map crudObject, Set<String> roles) {
+        Document commandResult = mongoDbUtil.runCommand(
+                "test",
+                myRule.getControlFunc().getCode(),
+                crudObject,
+                roles);
+        return parseControlResult(commandResult);
+    }
+
+    /**
+     * Exposes the underlying {@link MongoDbUtilIntr} for state-machine action factories.
+     */
+    public MongoDbUtilIntr getMongoDbUtil() {
+        return mongoDbUtil;
     }
 }

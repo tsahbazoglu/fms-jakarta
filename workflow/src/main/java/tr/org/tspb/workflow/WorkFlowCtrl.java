@@ -16,9 +16,7 @@ import jakarta.inject.Inject;
 //
 import com.github.oxo42.stateless4j.StateMachine;
 import com.github.oxo42.stateless4j.triggers.TriggerWithParameters1;
-import com.mongodb.client.model.Filters;
 import org.bson.Document;
-import org.bson.conversions.Bson;
 import org.primefaces.model.diagram.Connection;
 import org.primefaces.model.diagram.DefaultDiagramModel;
 import org.primefaces.model.diagram.DiagramModel;
@@ -51,8 +49,6 @@ import tr.org.tspb.factory.cp.OgmCreatorIntr;
 import tr.org.tspb.outsider.intr.FmsWorkFlow;
 import tr.org.tspb.outsider.qualifier.MyWorkFlowQualifier;
 import tr.org.tspb.service.WorkflowService;
-import tr.org.tspb.util.qualifier.KeepOpenQualifier;
-import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
 /**
  *
@@ -75,10 +71,6 @@ public class WorkFlowCtrl implements FmsWorkFlow {
     @Inject
     @OgmCreatorQualifier
     private OgmCreatorIntr ogmCreator;
-
-    @Inject
-    @KeepOpenQualifier
-    private MongoDbUtilIntr mongoDbUtil;
 
     @Inject
     private WorkflowService workflowService;
@@ -387,22 +379,19 @@ public class WorkFlowCtrl implements FmsWorkFlow {
         return null;
     }
 
-    private void refreshCanStart() {
-        Document document = mongoDbUtil.findOne(myForm.getDb(), myForm.
-                getTable(), Filters.eq(MONGO_ID, crudObject.get(MONGO_ID)));
-        canstart = document.get(SM_STATE) == null;
+    public void refreshCanStart() {
+        Document document = workflowService.findRecord(myForm.getDb(), myForm.getTable(), crudObject.get(MONGO_ID));
+        canstart = document == null || document.get(SM_STATE) == null;
     }
 
-    private String localShowWorkFlow() throws WorkflowExcepiton, FormConfigException {
+    public String localShowWorkFlow() throws WorkflowExcepiton, FormConfigException {
 
         if (crudObject == null || crudObject.isNew()) {
             throw new WorkflowExcepiton(
                     "could not start workflow process on null or new object");
         }
 
-        Document crudDoc = mongoDbUtil.
-                findOne(myForm.getDb(), myForm.getTable(), Filters.eq(MONGO_ID,
-                        crudObject.get(MONGO_ID)));
+        Document crudDoc = workflowService.findRecord(myForm.getDb(), myForm.getTable(), crudObject.get(MONGO_ID));
 
         refreshCanStart();
 
@@ -436,7 +425,7 @@ public class WorkFlowCtrl implements FmsWorkFlow {
         try {
 
             myStateMachine = MyStateMachineFactory
-                    .instance(this, mongoDbUtil).
+                    .instance(this, workflowService.getMongoDbUtil()).
                     buildStateMachine(myForm.getWorkflowSteps(), myForm.
                             getWorkflowStartStep());
 
@@ -515,11 +504,8 @@ public class WorkFlowCtrl implements FmsWorkFlow {
         return null;
     }
 
-    private MyCommandResult controleStateMachineRule(MyRule myRule) {
-        Document commandResult = mongoDbUtil.runCommand("test", myRule.
-                getControlFunc().
-                getCode(), crudObject, loginController.getRolesAsSet());
-        return getControlResult(commandResult);
+    public MyCommandResult controleStateMachineRule(MyRule myRule) {
+        return workflowService.evaluateRuleCommand(myRule, crudObject, loginController.getRolesAsSet());
     }
 
     public void highlightDiagramSmState(StateMachine<String, String> sm,
@@ -580,25 +566,8 @@ public class WorkFlowCtrl implements FmsWorkFlow {
         return smControlResult;
     }
 
-    private MyCommandResult getControlResult(Document commandResult) {
-
-        Object retval = commandResult.get(RETVAL);
-
-        boolean result = Boolean.TRUE.equals(retval);
-        String msg = result ? "Kısıtlayıcı Kontrol Yok" : "Veri Eksikliğini Düzeltiniz";
-
-        if (retval instanceof Document) {
-            Document resultDBO = (Document) retval;
-            result = Boolean.TRUE.equals(resultDBO.get("result"));
-            msg = resultDBO.get("msg").
-                    toString();
-        }
-
-        return new MyCommandResult(result, msg);
-    }
-
-    private void saveSmStateOnObject(StateMachine stateMachine,
-                                     MyCommandResult mcr, String smTrigger) {
+    public void saveSmStateOnObject(StateMachine stateMachine,
+                                    MyCommandResult mcr, String smTrigger) {
         workflowService.recordTransition(
                 myForm.getDb(),
                 myForm.getTable(),
@@ -608,7 +577,7 @@ public class WorkFlowCtrl implements FmsWorkFlow {
                 mcr != null ? mcr.getMsg() : null);
     }
 
-    private void collectWorkflowRules() {
+    public void collectWorkflowRules() {
         armWorkflowRules();
         //collect rule elements
         uniqueMyRuleMap = new HashMap<>();
@@ -617,7 +586,7 @@ public class WorkFlowCtrl implements FmsWorkFlow {
         }
     }
 
-    private void bringGuiImpactOfStateMachine(
+    public void bringGuiImpactOfStateMachine(
             StateMachine<String, String> stateMachine, MyRule myRule,
             MyCommandResult mcr) throws FormConfigException {
 
@@ -656,22 +625,22 @@ public class WorkFlowCtrl implements FmsWorkFlow {
 
     }
 
-    private MyRule getMyRule(StateMachine<String, String> stateMachine) {
+    public MyRule getMyRule(StateMachine<String, String> stateMachine) {
         return (MyRule) uniqueMyRuleMap.get(stateMachine.getState()).
                 getData();
     }
 
-    private Element getElement(String state) {
+    public Element getElement(String state) {
         return uniqueMyRuleMap.get(state);
     }
 
-    private MyStateMachine createStateMachine(Document crudDoc) {
-        String crudObjectSmState = (String) crudDoc.get(SM_STATE);
+    public MyStateMachine createStateMachine(Document crudDoc) {
+        String crudObjectSmState = crudDoc != null ? (String) crudDoc.get(SM_STATE) : null;
         if (crudObjectSmState == null) {
             return null;
         }
         return MyStateMachineFactory
-                .instance(this, mongoDbUtil).
+                .instance(this, workflowService.getMongoDbUtil()).
                 buildStateMachine(myForm.getWorkflowSteps(), crudObjectSmState);
     }
 
@@ -679,7 +648,7 @@ public class WorkFlowCtrl implements FmsWorkFlow {
         return Collections.unmodifiableList(fieldsAsList);
     }
 
-    private void renderFields(StateMachine<String, String> sm) throws FormConfigException {
+    public void renderFields(StateMachine<String, String> sm) throws FormConfigException {
         MyRule currentRule = (MyRule) getElement(sm.getState()).
                 getData();
         for (String fieldKey : currentRule.getFields().
@@ -695,12 +664,12 @@ public class WorkFlowCtrl implements FmsWorkFlow {
         }
     }
 
-    private void resetActions() {
+    public void resetActions() {
         myForm.getMyActions().
                 reset();
     }
 
-    private void resetTriggers() {
+    public void resetTriggers() {
         triggers = Collections.emptyList();
     }
 
