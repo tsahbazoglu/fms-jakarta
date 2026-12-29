@@ -56,17 +56,39 @@ public class FmsApiLiveIntegrationTest {
     }
 
     @Test
-    public void healthEndpoint_returns200Up() throws Exception {
-        HttpResponse<String> resp = get("/api/v1/health", null);
-        assertEquals(200, resp.statusCode());
-        JsonNode json = MAPPER.readTree(resp.body());
-        assertEquals("UP", json.get("status").asText());
-        assertEquals("v1", json.get("apiVersion").asText());
+    public void healthEndpoint_returns200UpOrClean401BehindOidc() throws Exception {
+        HttpResponse<String> resp = get("/api/v1/health", bearerToken);
+        if (bearerToken != null) {
+            assertEquals(200, resp.statusCode());
+            JsonNode json = MAPPER.readTree(resp.body());
+            assertEquals("UP", json.get("status").asText());
+            assertEquals("v1", json.get("apiVersion").asText());
+        } else {
+            assertTrue("Expected 200 (public health) or 401 (OIDC-protected), got " + resp.statusCode(),
+                    resp.statusCode() == 200 || resp.statusCode() == 401);
+            if (resp.statusCode() == 200) {
+                JsonNode json = MAPPER.readTree(resp.body());
+                assertEquals("UP", json.get("status").asText());
+                assertEquals("v1", json.get("apiVersion").asText());
+            } else {
+                assertFalse("Unauthenticated response must not leak stack trace",
+                        resp.body().contains("Exception") || resp.body().contains("\tat "));
+            }
+        }
     }
 
     @Test
     public void protectedEndpoints_rejectUnauthenticatedWith401AndNoStackTrace() throws Exception {
-        for (String path : new String[]{"/api/v1/me", "/api/v1/catalog", "/api/v1/preferences"}) {
+        for (String path : new String[]{
+                "/api/v1/me",
+                "/api/v1/catalog",
+                "/api/v1/openapi.json",
+                "/api/v1/preferences",
+                "/api/v1/navigation/modules",
+                "/api/v1/exports",
+                "/api/v1/masak/catalog",
+                "/api/v1/schemas"
+        }) {
             HttpResponse<String> resp = get(path, null);
             assertEquals("Expected 401 for " + path, 401, resp.statusCode());
             assertFalse("Response must not leak stack trace on " + path,
@@ -89,6 +111,12 @@ public class FmsApiLiveIntegrationTest {
         JsonNode catalog = MAPPER.readTree(catalogResp.body());
         assertEquals("/api", catalog.get("applicationPath").asText());
         assertTrue(catalog.get("count").asInt() >= 67);
+
+        HttpResponse<String> openApiResp = get("/api/v1/openapi.json", bearerToken);
+        assertEquals(200, openApiResp.statusCode());
+        JsonNode openApi = MAPPER.readTree(openApiResp.body());
+        assertEquals("3.0.3", openApi.get("openapi").asText());
+        assertTrue("Expected OpenAPI paths", openApi.get("paths").size() >= 50);
 
         for (String path : new String[]{
                 "/api/v1/branding",
