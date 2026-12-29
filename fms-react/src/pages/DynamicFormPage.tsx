@@ -4,8 +4,10 @@ import { Card } from 'primereact/card';
 import { DataTable } from 'primereact/datatable';
 import { Column } from 'primereact/column';
 import { Button } from 'primereact/button';
+import { ConfirmDialog, confirmDialog } from 'primereact/confirmdialog';
 import { Dialog } from 'primereact/dialog';
 import { InputText } from 'primereact/inputtext';
+import { MultiSelect } from 'primereact/multiselect';
 import { ProgressBar } from 'primereact/progressbar';
 import { Tag } from 'primereact/tag';
 import { Toast } from 'primereact/toast';
@@ -29,6 +31,7 @@ export const DynamicFormPage: React.FC = () => {
   const [rows, setRows] = useState(20);
   const [loading, setLoading] = useState(false);
   const [quickFilter, setQuickFilter] = useState('');
+  const [selectedColumnKeys, setSelectedColumnKeys] = useState<string[]>([]);
 
   const [dialogVisible, setDialogVisible] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -40,6 +43,23 @@ export const DynamicFormPage: React.FC = () => {
   const visibleFields: FormFieldDto[] = useMemo(
     () => (metadata?.fields || []).filter((f) => f.rendered !== false),
     [metadata]
+  );
+
+  const activeColumns: FormFieldDto[] = useMemo(() => {
+    if (selectedColumnKeys.length === 0) {
+      return visibleFields.slice(0, 8);
+    }
+    const keySet = new Set(selectedColumnKeys);
+    return visibleFields.filter((f) => keySet.has(f.key));
+  }, [visibleFields, selectedColumnKeys]);
+
+  const columnOptions = useMemo(
+    () =>
+      visibleFields.map((f) => ({
+        label: f.shortName || f.name || f.key,
+        value: f.key,
+      })),
+    [visibleFields]
   );
 
   const displayedRecords = useMemo(() => {
@@ -55,14 +75,33 @@ export const DynamicFormPage: React.FC = () => {
     toast.current?.show({ severity: 'error', summary: 'Hata', detail, life: 4000 });
   };
 
-  const loadData = useCallback(
+  const loadRecords = useCallback(
     async (targetPage: number, targetRows: number) => {
+      if (!projectKey || !formKey) return;
+      setLoading(true);
+      try {
+        const pagedRes = await fmsApi.listFormRecords(projectKey, formKey, targetPage, targetRows);
+        setRecords(pagedRes.items || []);
+        setTotalRecords(pagedRes.total || 0);
+      } catch (err) {
+        setRecords([]);
+        setTotalRecords(0);
+        showError(err, 'Form verileri yüklenirken bir hata oluştu.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [projectKey, formKey]
+  );
+
+  const loadInitialForm = useCallback(
+    async (targetRows: number) => {
       if (!projectKey || !formKey) return;
       setLoading(true);
       try {
         const [metaRes, pagedRes] = await Promise.allSettled([
           fmsApi.getFormMetadata(projectKey, formKey),
-          fmsApi.listFormRecords(projectKey, formKey, targetPage, targetRows),
+          fmsApi.listFormRecords(projectKey, formKey, 0, targetRows),
         ]);
         if (metaRes.status === 'fulfilled') {
           const meta = metaRes.value;
@@ -73,6 +112,11 @@ export const DynamicFormPage: React.FC = () => {
             return;
           }
           setMetadata(meta);
+          const initialCols = (meta.fields || [])
+            .filter((f) => f.rendered !== false)
+            .slice(0, 8)
+            .map((f) => f.key);
+          setSelectedColumnKeys(initialCols);
         } else {
           setMetadata(null);
           showError(metaRes.reason, 'Form tanımı yüklenirken bir hata oluştu.');
@@ -89,14 +133,14 @@ export const DynamicFormPage: React.FC = () => {
         setLoading(false);
       }
     },
-    [projectKey, formKey]
+    [projectKey, formKey, navigate]
   );
 
   useEffect(() => {
     setPage(0);
     setQuickFilter('');
-    void loadData(0, rows);
-  }, [projectKey, formKey, rows, loadData]);
+    void loadInitialForm(rows);
+  }, [projectKey, formKey, loadInitialForm]);
 
   const openNew = () => {
     setEditingId(null);
@@ -122,6 +166,20 @@ export const DynamicFormPage: React.FC = () => {
   };
 
   const saveRecord = async () => {
+    const missingRequired = visibleFields.filter(
+      (f) => f.required && (!draft[f.key] || String(draft[f.key]).trim() === '')
+    );
+    if (missingRequired.length > 0) {
+      const names = missingRequired.map((f) => f.shortName || f.name || f.key).join(', ');
+      toast.current?.show({
+        severity: 'warn',
+        summary: 'Eksik Zorunlu Alan',
+        detail: `Lütfen zorunlu alanları doldurunuz: ${names}`,
+        life: 4000,
+      });
+      return;
+    }
+
     try {
       if (editingId) {
         await fmsApi.updateFormRecord(projectKey, formKey, editingId, draft);
@@ -131,27 +189,38 @@ export const DynamicFormPage: React.FC = () => {
         toast.current?.show({ severity: 'success', summary: 'Oluşturuldu', detail: 'Yeni kayıt eklendi.', life: 3000 });
       }
       setDialogVisible(false);
-      await loadData(page, rows);
+      await loadRecords(page, rows);
     } catch (err) {
       showError(err, 'Kaydetme işlemi sırasında bir hata oluştu.');
     }
   };
 
-  const deleteRecord = async (row: Record<string, unknown>) => {
+  const confirmDeleteRecord = (row: Record<string, unknown>) => {
     const id = String(row._id ?? row.id ?? '');
     if (!id) return;
-    try {
-      await fmsApi.deleteFormRecord(projectKey, formKey, id);
-      toast.current?.show({ severity: 'info', summary: 'Silindi', detail: 'Kayıt silindi.', life: 3000 });
-      await loadData(page, rows);
-    } catch (err) {
-      showError(err, 'Silme işlemi sırasında bir hata oluştu.');
-    }
+    confirmDialog({
+      message: 'Bu kaydı silmek istediğinizden emin misiniz?',
+      header: 'Silme Onayı',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Evet, Sil',
+      rejectLabel: 'Vazgeç',
+      acceptClassName: 'p-button-danger',
+      accept: async () => {
+        try {
+          await fmsApi.deleteFormRecord(projectKey, formKey, id);
+          toast.current?.show({ severity: 'info', summary: 'Silindi', detail: 'Kayıt silindi.', life: 3000 });
+          await loadRecords(page, rows);
+        } catch (err) {
+          showError(err, 'Silme işlemi sırasında bir hata oluştu.');
+        }
+      },
+    });
   };
 
   return (
     <div className="flex flex-column gap-3">
       <Toast ref={toast} />
+      <ConfirmDialog />
 
       <div className="flex flex-wrap align-items-center justify-content-between gap-3">
         <div>
@@ -192,22 +261,36 @@ export const DynamicFormPage: React.FC = () => {
             outlined
             size="small"
             tooltip="Yenile"
-            onClick={() => void loadData(page, rows)}
+            onClick={() => void loadRecords(page, rows)}
           />
         </div>
       </div>
 
       <Card>
         <div className="mb-3 flex justify-content-between align-items-center flex-wrap gap-2">
-          <span className="p-input-icon-left w-full md:w-22rem">
-            <i className="pi pi-search" />
-            <InputText
-              value={quickFilter}
-              onChange={(e) => setQuickFilter(e.target.value)}
-              placeholder="Sayfadaki kayıtlarda ara..."
-              className="w-full p-inputtext-sm"
-            />
-          </span>
+          <div className="flex align-items-center flex-wrap gap-2">
+            <span className="p-input-icon-left w-full md:w-20rem">
+              <i className="pi pi-search" />
+              <InputText
+                value={quickFilter}
+                onChange={(e) => setQuickFilter(e.target.value)}
+                placeholder="Sayfadaki kayıtlarda ara..."
+                className="w-full p-inputtext-sm"
+              />
+            </span>
+            {columnOptions.length > 0 && (
+              <MultiSelect
+                value={selectedColumnKeys}
+                options={columnOptions}
+                onChange={(e) => setSelectedColumnKeys(e.value as string[])}
+                placeholder="Sütunları seç"
+                maxSelectedLabels={2}
+                selectedItemsLabel="{0} sütun seçili"
+                className="p-inputtext-sm"
+                style={{ minWidth: '13rem', maxWidth: '18rem' }}
+              />
+            )}
+          </div>
           <span className="text-xs text-500">
             Sayfa {page + 1} • {rows} kayıt / sayfa
           </span>
@@ -235,20 +318,24 @@ export const DynamicFormPage: React.FC = () => {
           }}
           size="small"
           stripedRows
+          scrollable
+          resizableColumns
+          columnResizeMode="expand"
           emptyMessage="Bu formda henüz kayıt bulunmuyor."
           onPage={(e) => {
             const nextPage = e.page ?? 0;
             const nextRows = e.rows ?? rows;
             setPage(nextPage);
             setRows(nextRows);
-            void loadData(nextPage, nextRows);
+            void loadRecords(nextPage, nextRows);
           }}
         >
-          {visibleFields.slice(0, 8).map((field) => (
+          {activeColumns.map((field) => (
             <Column
               key={field.key}
               field={field.key}
               header={field.shortName || field.name || field.key}
+              style={{ minWidth: '9rem' }}
               body={(row: Record<string, unknown>) => {
                 const display = row[`${field.key}_label`] ?? row[field.key];
                 return display != null ? String(display) : '';
@@ -257,6 +344,8 @@ export const DynamicFormPage: React.FC = () => {
           ))}
           <Column
             header="İşlemler"
+            frozen
+            alignFrozen="right"
             style={{ width: '9.5rem' }}
             body={(row: Record<string, unknown>) => {
               const id = String(row._id ?? row.id ?? '');
@@ -286,7 +375,7 @@ export const DynamicFormPage: React.FC = () => {
                     severity="danger"
                     size="small"
                     tooltip="Sil"
-                    onClick={() => void deleteRecord(row)}
+                    onClick={() => confirmDeleteRecord(row)}
                   />
                 </div>
               );
@@ -308,7 +397,7 @@ export const DynamicFormPage: React.FC = () => {
         onHide={() => setBulkVisible(false)}
         projectKey={projectKey}
         formKey={formKey}
-        onDataChanged={() => void loadData(page, rows)}
+        onDataChanged={() => void loadRecords(page, rows)}
       />
 
       <Dialog
