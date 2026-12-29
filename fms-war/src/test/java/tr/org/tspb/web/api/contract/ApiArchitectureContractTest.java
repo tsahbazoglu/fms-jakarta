@@ -9,19 +9,27 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.RequestScoped;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.Test;
+import tr.org.tspb.common.services.UserProfileService;
 import tr.org.tspb.service.AttachmentService;
 import tr.org.tspb.service.BulkCopyService;
 import tr.org.tspb.service.BulkUploadService;
 import tr.org.tspb.service.EmailNotificationService;
 import tr.org.tspb.service.FieldLookupService;
 import tr.org.tspb.service.MasakRiskService;
+import tr.org.tspb.service.OneDimPageService;
 import tr.org.tspb.service.PivotDataService;
+import tr.org.tspb.service.PivotEngineService;
 import tr.org.tspb.service.RecordVersionService;
 import tr.org.tspb.service.TableModifyService;
 import tr.org.tspb.service.TableQueryService;
@@ -67,11 +75,41 @@ public class ApiArchitectureContractTest {
             EmailNotificationService.class,
             FieldLookupService.class,
             MasakRiskService.class,
+            OneDimPageService.class,
             PivotDataService.class,
+            PivotEngineService.class,
             RecordVersionService.class,
             TableModifyService.class,
             TableQueryService.class,
+            UserProfileService.class,
             WorkflowService.class
+    );
+
+    private static final List<String> MANAGED_BEAN_SOURCE_PATHS = Arrays.asList(
+            "table/src/main/java/tr/org/tspb/table/TwoDimModifyCtrl.java",
+            "table/src/main/java/tr/org/tspb/table/TwoDimViewCtrl.java",
+            "table/src/main/java/tr/org/tspb/table/FmsBulkUpload.java",
+            "table/src/main/java/tr/org/tspb/table/FmsMultiFormBulkUpload.java",
+            "table/src/main/java/tr/org/tspb/table/MasakMB.java",
+            "table/src/main/java/tr/org/tspb/table/BulkCopyBean.java",
+            "table/src/main/java/tr/org/tspb/table/EmailMB.java",
+            "page/src/main/java/tr/org/tspb/page/CrudOneDim.java",
+            "pivot/src/main/java/tr/org/tspb/pivot/ctrl/PivotModifierCtrl.java",
+            "pivot/src/main/java/tr/org/tspb/pivot/ctrl/PivotViewerCtrl.java",
+            "pivot/src/main/java/tr/org/tspb/pivot/ctrl/PivotResave.java",
+            "pivot/src/main/java/tr/org/tspb/pivot/simple/ctrl/SimplePivotCtrl.java",
+            "workflow/src/main/java/tr/org/tspb/workflow/WorkFlowCtrl.java",
+            "common/src/main/java/tr/org/tspb/common/services/LoginController.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/MainFrame.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/FreeDesigner.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/TemplateThemeHandler.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/CrudFourDim.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/ImporController.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/FmsLabels.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/UpdateAjaxMB.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/GridBean.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/CountryRegistry.java",
+            "fms-war/src/main/java/tr/org/tspb/web/session/mb/HandsontableMB.java"
     );
 
     @Test
@@ -153,6 +191,32 @@ public class ApiArchitectureContractTest {
             assertNotNull(serviceClass.getSimpleName() + " must be @ApplicationScoped",
                     serviceClass.getAnnotation(ApplicationScoped.class));
             assertJsfFree(serviceClass);
+        }
+    }
+
+    @Test
+    public void allJsfManagedBeans_haveNoDirectMongoDbInjectionAndPublicMethodsOnly() throws Exception {
+        Path repoRoot = Path.of("").toAbsolutePath();
+        if (!Files.exists(repoRoot.resolve("fms-war"))) {
+            repoRoot = repoRoot.getParent();
+        }
+        Pattern privateMethodPattern = Pattern.compile("^\\s*(private|protected)\\s+[\\w<>\\[\\], ?]+\\s+\\w+\\s*\\(", Pattern.MULTILINE);
+        Pattern directMongoPattern = Pattern.compile("\\bmongoDbUtil\\b|\\bMongoClient\\b|\\bFilters\\.|\\bAggregates\\.");
+
+        for (String relPath : MANAGED_BEAN_SOURCE_PATHS) {
+            Path file = repoRoot.resolve(relPath);
+            assertTrue("Expected managed bean source file: " + file, Files.exists(file));
+            String source = Files.readString(file, StandardCharsets.UTF_8);
+
+            Matcher mongoMatcher = directMongoPattern.matcher(source);
+            assertFalse(relPath + " must not contain direct MongoDB calls (found: "
+                    + (mongoMatcher.find() ? mongoMatcher.group() : "") + ")",
+                    directMongoPattern.matcher(source).find());
+
+            Matcher privMatcher = privateMethodPattern.matcher(source);
+            assertFalse(relPath + " must expose only public methods (found: "
+                    + (privMatcher.find() ? privMatcher.group().trim() : "") + ")",
+                    privateMethodPattern.matcher(source).find());
         }
     }
 
