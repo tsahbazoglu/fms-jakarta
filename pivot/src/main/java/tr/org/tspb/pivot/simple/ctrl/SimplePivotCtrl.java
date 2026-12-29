@@ -1,6 +1,5 @@
 package tr.org.tspb.pivot.simple.ctrl;
 
-import com.mongodb.client.model.Filters;
 import tr.org.tspb.util.service.DlgCtrl;
 import tr.org.tspb.common.services.LoginController;
 import static tr.org.tspb.constants.ProjectConstants.*;
@@ -23,8 +22,7 @@ import tr.org.tspb.common.services.AppScopeSrvCtrl;
 import tr.org.tspb.pivot.simple.datamodel.ItemProvider;
 import tr.org.tspb.pivot.simple.datamodel.PivotRecord;
 import tr.org.tspb.service.FilterService;
-import tr.org.tspb.util.qualifier.KeepOpenQualifier;
-import tr.org.tspb.util.tools.MongoDbUtilIntr;
+import tr.org.tspb.service.PivotEngineService;
 
 /**
  *
@@ -42,8 +40,7 @@ public class SimplePivotCtrl extends SimplePivotCtrlAdmin {
     private DlgCtrl dialogController;
 
     @Inject
-    @KeepOpenQualifier
-    private MongoDbUtilIntr mongoDbUtil;
+    private PivotEngineService pivotEngineService;
 
     @Inject
     private AppScopeSrvCtrl appScopeSrvCtrl;
@@ -68,7 +65,7 @@ public class SimplePivotCtrl extends SimplePivotCtrlAdmin {
             role = "YO";
         }
 
-        this.itemProvider = new ItemProvider(mongoDbUtil, role, myForm);
+        this.itemProvider = new ItemProvider(pivotEngineService.getMongoDbUtil(), role, myForm);
 
         this.myForm = myForm;
         this.roles = loginController.getRolesAsSet();
@@ -99,32 +96,22 @@ public class SimplePivotCtrl extends SimplePivotCtrlAdmin {
                 getDbo().
                 getObjectId();
 
-        if (pivotRecord.getObjectId() == null) {
-            mongoDbUtil.upsertOne(myForm.getDb(), myForm.getTable(),
-                    Filters.eq("member", loginID),
-                    pivotRecord.toDocument());
+        boolean saved = pivotEngineService.saveSimplePivotRecord(
+                myForm,
+                loginID,
+                pivotRecord.getObjectId(),
+                pivotRecord.getMember(),
+                pivotRecord.toDocument());
 
-            if (pivotRecord.ok()) {
-                dialogController.showPopupInfo2(tr.org.tspb.converter.props.MessageBundleLoader.getMessage("bilgilendirme"),
-                        tr.org.tspb.converter.props.MessageBundleLoader.getMessage("yanitlariniz.kaydedildi.anket.tamamlandi"));
-            } else {
-                dialogController.showPopupError(
-                        tr.org.tspb.converter.props.MessageBundleLoader.getMessage("yanitlariniz.kaydedildi.eksikler.mevcut.anket.tamamlanmadi"));
-            }
-
-        } else if (loginID.equals(pivotRecord.getMember())) {
-            mongoDbUtil.updateOne(myForm.getDb(), myForm.getTable(),
-                    Filters.eq("_id", pivotRecord.getObjectId()),
-                    pivotRecord.toDocument());
-            if (pivotRecord.ok()) {
-                dialogController.showPopupInfo2(tr.org.tspb.converter.props.MessageBundleLoader.getMessage("bilgilendirme"),
-                        tr.org.tspb.converter.props.MessageBundleLoader.getMessage("yanitlariniz.kaydedildi.anket.tamamlandi"));
-            } else {
-                dialogController.showPopupError(
-                        tr.org.tspb.converter.props.MessageBundleLoader.getMessage("yanitlariniz.kaydedildi.eksikler.mevcut.anket.tamamlanmadi"));
-            }
-        } else {
+        if (!saved) {
             dialogController.showPopupError("Hata Oluştu");
+        } else if (pivotRecord.ok()) {
+            dialogController.showPopupInfo2(
+                    tr.org.tspb.converter.props.MessageBundleLoader.getMessage("bilgilendirme"),
+                    tr.org.tspb.converter.props.MessageBundleLoader.getMessage("yanitlariniz.kaydedildi.anket.tamamlandi"));
+        } else {
+            dialogController.showPopupError(
+                    tr.org.tspb.converter.props.MessageBundleLoader.getMessage("yanitlariniz.kaydedildi.eksikler.mevcut.anket.tamamlanmadi"));
         }
 
         return null;
@@ -155,16 +142,10 @@ public class SimplePivotCtrl extends SimplePivotCtrlAdmin {
     }
 
     public PivotRecord findOne() {
-
-        PivotRecord record = PivotRecord.toObject(itemProvider,
-                mongoDbUtil.findOne(myForm.getDb(),
-                        myForm.getTable(),
-                        Filters.eq("member", loginController.
-                                getLoggedUserDetail().
-                                getDbo().
-                                getObjectId())));
-
-        return record;
+        return PivotRecord.toObject(itemProvider,
+                pivotEngineService.findSimplePivotRecord(
+                        myForm,
+                        loginController.getLoggedUserDetail().getDbo().getObjectId()));
     }
 
     public Map getActionsMap() {
@@ -206,30 +187,7 @@ public class SimplePivotCtrl extends SimplePivotCtrlAdmin {
     }
 
     public List<String> createFormMsg(FmsForm myForm) {
-        List<String> msgs = new ArrayList<>();
-
-        if (myForm.getConstantNote() != null && !myForm.getConstantNote().
-                isEmpty()) {
-            msgs.add(myForm.getConstantNote());
-        }
-        if (myForm.getUserConstantNoteList() != null) {
-            for (String message : myForm.getUserConstantNoteList()) {
-                msgs.add(message);
-            }
-        }
-        //TODO why myForm.getMyActions()=null
-//        if (myForm.getMyActions().isSave() && myForm.getReadOnlyNote() != null) {
-//            msgs.add(myForm.getReadOnlyNote());
-//        }
-        if (myForm.getFuncNote() != null) {
-            Document commandResult = mongoDbUtil.runCommand(myForm.getDb(),
-                    myForm.getFuncNote(), filterService.getTableFilterCurrent());
-            String commandResultValue = commandResult.getString(RETVAL);
-            if (commandResultValue != null) {
-                msgs.add(commandResultValue);
-            }
-        }
-        return msgs;
+        return pivotEngineService.createFormMessages(myForm, filterService.getTableFilterCurrent());
     }
 
 }

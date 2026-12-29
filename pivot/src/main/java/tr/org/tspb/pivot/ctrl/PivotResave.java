@@ -1,24 +1,16 @@
 package tr.org.tspb.pivot.ctrl;
 
-import static tr.org.tspb.constants.ProjectConstants.DOLAR_GTE;
-import static tr.org.tspb.constants.ProjectConstants.DOLAR_IN;
-import static tr.org.tspb.constants.ProjectConstants.DOLAR_LTE;
 import static tr.org.tspb.constants.ProjectConstants.FORM;
-import static tr.org.tspb.constants.ProjectConstants.MEASURE;
 import static tr.org.tspb.constants.ProjectConstants.MEMBER;
-import static tr.org.tspb.constants.ProjectConstants.OPERATOR_LDAP_UID;
+import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
+import static tr.org.tspb.constants.ProjectConstants.MONGO_LDAP_UID;
+import static tr.org.tspb.constants.ProjectConstants.NAME;
 import static tr.org.tspb.constants.ProjectConstants.PERIOD;
 import static tr.org.tspb.constants.ProjectConstants.TEMPLATE;
-import static tr.org.tspb.constants.ProjectConstants.UPSERT_DATE;
 import static tr.org.tspb.constants.ProjectConstants.VALUE;
-import com.mongodb.BasicDBList;
-import com.mongodb.client.model.Filters;
-import tr.org.tspb.constants.exceptions.UserException;
 import tr.org.tspb.common.util.CustomOlapHashMap;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
-import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,20 +22,13 @@ import jakarta.inject.Inject;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import tr.org.tspb.common.pojo.CellMultiDimensionKey;
-import tr.org.tspb.converter.base.SelectOneObjectIdConverter;
 import tr.org.tspb.datamodel.dao.MyField;
 import tr.org.tspb.datamodel.dao.FmsForm;
 import tr.org.tspb.constants.ProjectConstants;
-import static tr.org.tspb.constants.ProjectConstants.COMMON;
-import static tr.org.tspb.constants.ProjectConstants.DOLAR_NE;
-import static tr.org.tspb.constants.ProjectConstants.FORMS;
-import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
-import static tr.org.tspb.constants.ProjectConstants.MONGO_LDAP_UID;
-import static tr.org.tspb.constants.ProjectConstants.NAME;
-import static tr.org.tspb.constants.ProjectConstants.UYSDB;
 import tr.org.tspb.factory.qualifier.OgmCreatorQualifier;
 import tr.org.tspb.service.FilterService;
 import tr.org.tspb.factory.cp.OgmCreatorIntr;
+import tr.org.tspb.service.PivotEngineService;
 import tr.org.tspb.service.RepositoryService;
 import tr.org.tspb.util.stereotype.MyController;
 
@@ -69,6 +54,9 @@ public class PivotResave extends PivotImpl {
 
     @Inject
     private RepositoryService repositoryService;
+
+    @Inject
+    private PivotEngineService pivotEngineService;
 
     private static final String SECINIZ = " seçiniz";
     private static final String DATA_BANK_TEMPLATE = "dataBankTemplate";
@@ -117,10 +105,7 @@ public class PivotResave extends PivotImpl {
     public List<SelectItem> getResaveAllTemplates() {
         if (resaveAllTemplates == null) {
             resaveAllTemplates = new ArrayList<>();
-            List<Document> cursor = mongoDbUtil.find(UYSDB, DATA_BANK_TEMPLATE,
-                    new Document(FORMS, TEMPLATE), new Document(NAME, 1), null);
-
-            for (Document object : cursor) {
+            for (Document object : pivotEngineService.findResaveTemplates()) {
                 resaveAllTemplates.add(new SelectItem(object.get(MONGO_ID).
                         toString(), (String) object.get(NAME)));
             }
@@ -131,18 +116,11 @@ public class PivotResave extends PivotImpl {
     public List<SelectItem> getResaveMembers() {
         if (resaveMembers == null) {
             resaveMembers = new ArrayList<>();
-            List<Document> cursor = mongoDbUtil.find(UYSDB, COMMON,
-                    Filters.and(Filters.eq(FORMS, baseService.
-                            getReportProperties().loginFormKey), Filters.eq(
-                                    MONGO_LDAP_UID, new Document(DOLAR_NE,
-                                            "empty"))),
-                    new Document(MONGO_LDAP_UID, 1), null);
-
             resaveMembers.add(new SelectItem("none", "Lütfen Seçiniz ..."));
-
-            for (Document object : cursor) {
+            for (Document object : pivotEngineService.findResaveMembers(
+                    baseService.getReportProperties().loginFormKey)) {
                 resaveMembers.add(new SelectItem(object.get(MONGO_ID).
-                        toString(), //
+                        toString(),
                         String.format("%s - %s", object.get(MONGO_LDAP_UID),
                                 object.get(NAME))));
             }
@@ -153,11 +131,7 @@ public class PivotResave extends PivotImpl {
     public List<SelectItem> getResaveAllPeriods() {
         if (resaveAllPeriods == null) {
             resaveAllPeriods = new ArrayList<>();
-
-            List<Document> cursor = mongoDbUtil.find(UYSDB, COMMON,
-                    new Document(FORMS, PERIOD), new Document(NAME, 1), null);
-
-            for (Document object : cursor) {
+            for (Document object : pivotEngineService.findResavePeriods()) {
                 resaveAllPeriods.add(new SelectItem(
                         ((Number) object.get(VALUE)).intValue(),
                         (String) object.get(NAME)));
@@ -193,134 +167,50 @@ public class PivotResave extends PivotImpl {
 
     public String reSaveAll() throws Exception {
         String[] forms = resaveForm;
-
-        final Map<ObjectId, String> cacheMapMember = new HashMap();
-        final Map<ObjectId, String> cacheMapPeriod = new HashMap();
-
-        List<Document> cursorMembers = mongoDbUtil.findWithProjection(UYSDB,
-                COMMON,
-                new Document(FORMS, MEMBER),
-                new Document(MONGO_ID, true).append(NAME, true));
-        for (Document member : cursorMembers) {
-            cacheMapMember.put((ObjectId) member.get(MONGO_ID), (String) member.
-                    get(NAME));
-        }
-
-        List<Document> cursorPeriods = mongoDbUtil.findWithProjection(UYSDB,
-                COMMON,
-                new Document(FORMS, PERIOD),
-                new Document(MONGO_ID, true).append(NAME, true));
-        for (Document period : cursorPeriods) {
-            cacheMapPeriod.put((ObjectId) period.get(MONGO_ID), (String) period.
-                    get(NAME));
-        }
+        Map<ObjectId, String> cacheMapMember = pivotEngineService.loadCommonNameCache(MEMBER);
 
         for (String form : forms) {
-            //FIXME remove hard coded "graph"
             FmsForm myForm = ogmCreator
                     .getMyFormLarge(null, "graph", new Document(FORM, form),
                             getFilter(), loginController.getRoleMap(),
                             loginController.getLoggedUserDetail());
 
-            BasicDBList statusList = new BasicDBList();
-            statusList.add("ONAYLANDI");
-            statusList.add("İNCELENİYOR");
-
-            Document periodQuery = new Document()
-                    .append(VALUE, new Document().append(DOLAR_GTE,
-                            resavePeriodStartStr).
-                            append(DOLAR_LTE, resavePeriodEndStr));
-
-            List<Document> cursorPeriod = mongoDbUtil.find(UYSDB, COMMON,
-                    periodQuery);
-
-            BasicDBList periodList = new BasicDBList();
-
-            for (Document dBObject : cursorPeriod) {
-                periodList.add(dBObject.get(MONGO_ID));
-            }
-
-            Document query = new Document()//
-                    .append("workflowStatus.name", new Document(DOLAR_IN,
-                            statusList))//
-                    .
-                    append(PERIOD, new Document(DOLAR_IN, periodList));
-
-            if (resaveTemplateStr != null) {
-                query.append(TEMPLATE, new ObjectId(resaveTemplateStr));
-            }
-
-            if (resaveMemberStr != null && !"none".equals(resaveMemberStr)) {
-                query.append(MEMBER, new ObjectId(resaveMemberStr));
-            }
-
-            List<Document> orgStatusList = mongoDbUtil.find(UYSDB,
-                    "dataBankOrganizationStatus", query);
-
-            Collections.sort(orgStatusList, new Comparator<Document>() {
-                @Override
-                public int compare(Document t1, Document t2) {
-                    String order1 = cacheMapMember.get(t1.get(MEMBER));
-                    String order2 = cacheMapMember.get(t2.get(MEMBER));
-                    return order1.compareToIgnoreCase(order2);
-                }
-            });
+            List<Document> orgStatusList = pivotEngineService.findResaveOrgStatuses(
+                    resavePeriodStartStr, resavePeriodEndStr,
+                    resaveTemplateStr, resaveMemberStr, cacheMapMember);
 
             int i = 0;
+            String loginFkField = formService.getMyForm().getLoginFkField();
 
             for (Document organizationStatus : orgStatusList) {
-
-                /*
-                 if (organizationStatus.get(MY_FORM_GROUPS) instanceof List) {
-                 boolean result1 = ((List) organizationStatus.get(MY_FORM_GROUPS)).contains(myForm.getForm());
-                 boolean result2 = ((List) organizationStatus.get(MY_FORM_GROUPS)).contains(myForm.getGroup());
-                 if (!(result1 || result2)) {
-                 continue;
-                 }
-                 }
-                 */
-                ObjectId memberID = (ObjectId) organizationStatus.get(
-                        formService.getMyForm().
-                                getLoginFkField());
+                ObjectId memberID = (ObjectId) organizationStatus.get(loginFkField);
                 ObjectId periodID = (ObjectId) organizationStatus.get(PERIOD);
-                ObjectId templateID = (ObjectId) organizationStatus.
-                        get(TEMPLATE);
+                ObjectId templateID = (ObjectId) organizationStatus.get(TEMPLATE);
 
-                Document member = mongoDbUtil.findOne(UYSDB, COMMON,
-                        new Document(FORMS, formService.getMyForm().
-                                getLoginFkField()).append(MONGO_ID, memberID));
-
-                Document period = mongoDbUtil.findOne(UYSDB, COMMON,
-                        new Document(FORMS, PERIOD).append(MONGO_ID, periodID));
-
-                Document template = mongoDbUtil.findOne(UYSDB,
-                        "dataBankTemplate",
-                        new Document(FORMS, TEMPLATE).append(MONGO_ID,
-                                templateID));
+                Document member = pivotEngineService.findCommonByFormAndId(loginFkField, memberID);
+                Document period = pivotEngineService.findCommonByFormAndId(PERIOD, periodID);
+                Document template = pivotEngineService.findTemplateById(templateID);
 
                 logger.info(String.valueOf(i++).
                         concat(" : ").
-                        concat(period.getString(NAME)).
+                        concat(period != null ? period.getString(NAME) : "").
                         concat(" : ").
-                        concat(template.getString(NAME)).
+                        concat(template != null ? template.getString(NAME) : "").
                         concat(" : ").
                         concat(form).
                         concat(" - ").
-                        concat(member.getString(NAME)));
+                        concat(member != null ? member.getString(NAME) : ""));
 
                 putSearchObjectValue(MEMBER, memberID);
                 putSearchObjectValue(PERIOD, periodID);
                 putSearchObjectValue(TEMPLATE, templateID);
 
-                filterService.initSearchMap(memberID, periodID, templateID,
-                        myForm);
+                filterService.initSearchMap(memberID, periodID, templateID, myForm);
 
-                if (!myForm.getFieldsKeySet().
-                        contains(TEMPLATE)) {
+                if (!myForm.getFieldsKeySet().contains(TEMPLATE)) {
                     removeFilterAttr(TEMPLATE);
                 }
 
-                /*this step prepare ndAxisMap */
                 createDimensionIksIgrek(myForm);
 
                 pivotData = dataService.createPivotData(myForm, cellControl,
@@ -330,386 +220,31 @@ public class PivotResave extends PivotImpl {
                 calcService.createPivotCalcData(pivotData, true, true, myForm,
                         getFilter());
 
-                Map<CellMultiDimensionKey, List<Document>> mapReduce = new HashMap();
-
-                /**
-                 * Convert Two Dimension Map to Collection
-                 */
-                for (CellMultiDimensionKey cellMultiKey : pivotData.keySet()) {
-                    /**
-                     *
-                     * Runtime MapReduce base idea here is an idea that all
-                     * record with the data dimension combination object
-                     * assessed as a new record
-                     *
-                     * by excluding DIMENSION_AND_MESURE coordinate from
-                     * cellMultiKey we can easily achieve MAP PHASE of the
-                     * "MapReduce Idea"
-                     */
-                    /**
-                     * MAP PHASE
-                     */
-                    List<MyField> listOfMappedCoordinates = new ArrayList<>(
-                            cellMultiKey.getCoordinates());
-
-                    for (MyField coordinate : cellMultiKey.getCoordinates()) {
-                        String ndType = coordinate.getNdType();
-                        if (MEASURE.equals(ndType)) {
-                            listOfMappedCoordinates.remove(coordinate);
-                        }
-                    }
-
-                    CellMultiDimensionKey cellMultiDimensionKeyMap = new CellMultiDimensionKey(
-                            listOfMappedCoordinates);
-
-                    Document recordMap = new Document();
-
-                    List<CustomOlapHashMap> list = pivotData.get(cellMultiKey);
-
-                    for (CustomOlapHashMap customOlapHaspMap : list) {
-                        /**
-                         * is it calculate field ? calculated values should be
-                         * saved for reports and "QUICK" constraint formulas
-                         *
-                         * if
-                         * (Boolean.TRUE.equals(customOlapHaspMap.get(CALCULATE)))
-                         * {
-                         *
-                         * logger.info("calculated value going to be
-                         * saved".concat(customOlapHaspMap.toString()));
-                         * //continue; }
-                         */
-                        /**
-                         * we provide emit step by this NULL check
-                         */
-                        if (mapReduce.get(cellMultiDimensionKeyMap) == null) {
-                            mapReduce.put(cellMultiDimensionKeyMap,
-                                    new ArrayList<Document>());
-                        }
-
-                        String measureField = customOlapHaspMap.getField();
-                        ObjectId prevID = customOlapHaspMap.getId();
-
-                        if (measureField == null) {
-                            throw new Exception(customOlapHaspMap.toString().
-                                    concat(" does not have a \"field\" key<br/>").
-                                    concat("It seems the new record Map missed the \"field\" key."));
-                        }
-
-                        recordMap.append(measureField, customOlapHaspMap.
-                                getValue());
-
-                        if (recordMap.get(MONGO_ID) != null && !recordMap.get(
-                                MONGO_ID).
-                                equals(customOlapHaspMap.getId())) {
-                            String errorMessage = "We do not expect more than one value in olap view at the save state. "
-                                    + "More than one record._id had been deteced on the cell." + cellMultiKey;
-                            throw new Exception(errorMessage);
-                        }
-
-                        if (prevID != null) {
-                            recordMap.put(MONGO_ID, prevID);
-                        }
-                        /**
-                         * ON FLY REDUCE PHASE
-                         */
-                        List<Document> mappedList = mapReduce.get(
-                                cellMultiDimensionKeyMap);
-
-                        if (mappedList.isEmpty()) {
-                            mappedList.add(recordMap);
-                        } else {
-                            Document prevRecordMap = mappedList.get(mappedList.
-                                    size() - 1);
-                            prevRecordMap.putAll(recordMap);
-                        }
-                    }
-                }
-
-                // prepare and save
-                for (CellMultiDimensionKey cellMultiDimensionKey : mapReduce.
-                        keySet()) {
-                    for (Document recordMapValue : mapReduce.get(
-                            cellMultiDimensionKey)) {
-                        Document indexRecord = new Document();
-
-                        /**
-                         * Should be merged with it map from mapReduce
-                         */
-                        for (MyField coordinate : cellMultiDimensionKey.
-                                getCoordinates()) {
-                            // DBObject Document = new Document();
-                            // Document.put(_ID, coordinate.getDimensionOrMeasure().get(_ID));
-                            // Document.put(CODE, coordinate.getDimensionOrMeasure().get(CODE));
-                            // Document.put(NAME, coordinate.getShortName()getName()DimensionOrMeasure().get(NAME));
-                            // the code field is important for balnceAbstract calculation
-                            // it drives the idea for general relation and need to be distributed over all the code
-                            indexRecord.put(coordinate.getKey(), coordinate.
-                                    getId());
-                            // FIXME we just hope that forms and field key have the same value
-                        }
-
-                        indexRecord.put(FORMS, myForm.getKey());
-                        indexRecord.put(formService.getMyForm().
-                                getLoginFkField(), memberID);
-                        indexRecord.put(PERIOD, periodID);
-                        indexRecord.put(TEMPLATE, templateID);
-
-                        if (!myForm.getFieldsKeySet().
-                                contains(TEMPLATE)) {
-                            indexRecord.put(TEMPLATE, templateID);
-                        }
-
-                        //   Map<String, Object> autosetMapValues = new HashMap<String, Object>();
-                        recordMapValue.putAll(indexRecord);
-
-                        ObjectId objectID = (ObjectId) recordMapValue.get(
-                                MONGO_ID);
-
-                        if (objectID == null) {
-                            Document index = new Document();
-                            for (String key : indexRecord.keySet()) {
-                                index.put(key, 1);
-                            }
-
-                            mongoDbUtil.createIndex(myForm, index);
-                            mongoDbUtil.updateMany(myForm, indexRecord,
-                                    new Document(recordMapValue));
-                        } else {
-                            //recordMapValue.remove(_ID);
-                            mongoDbUtil.updateOne(myForm.getDb(), myForm.
-                                    getTable(), Filters.eq(MONGO_ID, objectID),
-                                    recordMapValue);
-                        }
-                    }
-                }
+                pivotEngineService.persistResaveCells(
+                        myForm, pivotData, loginFkField, memberID, periodID, templateID);
             }
         }
         return null;
     }
 
-    protected String saveObject() throws Exception {
+    public String saveObject() throws Exception {
+        FmsForm myForm = formService.getMyForm();
+        calcService.createPivotCalcData(pivotData, true, true, myForm, getFilter());
 
-        calcService.createPivotCalcData(pivotData, true, true, formService.
-                getMyForm(), getFilter());
-
-        String collection = formService.getMyForm().
-                getTable();
-
-        Map<String, Object> autosetMapValues = new HashMap<>();
-
-        for (MyField myField : formService.getMyForm().
-                getAutosetFields()) {
-
-            Object autosetKeyValue = getSearchObjectValue(myField.getKey());
-
-            if (autosetKeyValue == null) {
-                throw new UserException("Lütfen ".concat(myField.getName()).
-                        concat(SECINIZ));
-            }
-
-            if (autosetKeyValue instanceof ObjectId) {
-                if (SelectOneObjectIdConverter.NULL_VALUE.
-                        equals(autosetKeyValue)) {
-                    throw new UserException("Lütfen ".concat(myField.getName()).
-                            concat(SECINIZ));
-                }
-                autosetMapValues.put(myField.getKey(), autosetKeyValue);
-            } else {
-                throw new UserException("Lütfen ".concat(myField.getName()).
-                        concat(SECINIZ));
-            }
+        Map<String, Object> autosetSourceValues = new HashMap<>();
+        for (MyField myField : myForm.getAutosetFields()) {
+            autosetSourceValues.put(myField.getField(), getSearchObjectValue(myField.getKey()));
         }
 
-        Object member = autosetMapValues.get(formService.getMyForm().
-                getLoginFkField());
+        pivotEngineService.persistPivotCells(
+                myForm,
+                pivotData,
+                autosetSourceValues,
+                loginController.getLoggedUserDetail().getUsername(),
+                loginController.isUserInRole(myForm.getMyProject().getAdminRole()),
+                loginController.getLoggedUserDetail().getDbo().getObjectId());
 
-        if (member == null) {
-            throw new UserException(tr.org.tspb.converter.props.MessageBundleLoader.getMessage("veri.ile.kurum.iliskilendirililemedi"));
-        }
-
-        /**
-         * burada uysdb değeri selectedForm üzerinden değil
-         * db.ldapMatch.findOne() üzerinden yapılmalı.
-         *
-         * Cünkü farklı projeler farklı kullnıcı listesine sahip olabilir
-         * ileride ama şimdilik hepsi uysdb projesi ile ortak
-         */
-        Document loginUserDBObject = (Document) mongoDbUtil.findOne(UYSDB,
-                "common",
-                new Document(MONGO_LDAP_UID, loginController.
-                        getLoggedUserDetail().
-                        getUsername()));
-
-        if (!loginController.isUserInRole(formService.getMyForm().
-                getMyProject().
-                getAdminRole())//
-                && (loginUserDBObject == null || !loginUserDBObject.
-                        get(MONGO_ID).
-                        equals(member))) {
-            throw new UserException(tr.org.tspb.converter.props.MessageBundleLoader.getMessage("secilen.kurum.sizin.kurum.degil"));
-        }
-
-        Map<CellMultiDimensionKey, List<Document>> mapReduce = new HashMap();
-
-        /**
-         * Convert Two Dimension Map to Collection
-         */
-        for (CellMultiDimensionKey cellMultiKey : pivotData.keySet()) {
-            /**
-             *
-             * Runtime MapReduce base idea here is an idea that all record with
-             * the data dimension combination object assessed as a new record
-             *
-             * by excluding DIMENSION_AND_MESURE coordinate from cellMultiKey we
-             * can easily achieve MAP PHASE of the "MapReduce Idea"
-             */
-            /**
-             * MAP PHASE
-             */
-            List<MyField> listOfMappedCoordinates = new ArrayList<>(
-                    cellMultiKey.getCoordinates());
-
-            for (MyField coordinate : cellMultiKey.getCoordinates()) {
-                String ndType = coordinate.getNdType();
-                if (MEASURE.equals(ndType)) {
-                    listOfMappedCoordinates.remove(coordinate);
-                }
-            }
-
-            CellMultiDimensionKey cellMultiDimensionKeyMap = new CellMultiDimensionKey(
-                    listOfMappedCoordinates);
-
-            Document recordMap = new Document();
-
-            List<CustomOlapHashMap> list = pivotData.get(cellMultiKey);
-
-            for (CustomOlapHashMap customOlapHaspMap : list) {
-                /**
-                 * is it calculate field ? calculated values should be saved for
-                 * reports and "QUICK" constraint formulas
-                 *
-                 * if (Boolean.TRUE.equals(customOlapHaspMap.get(CALCULATE))) {
-                 *
-                 * logger.info( "calculated value going to be
-                 * saved".concat(customOlapHaspMap.toString())); //continue; }
-                 */
-                /**
-                 * we provide emit step by this NULL check
-                 */
-                if (mapReduce.get(cellMultiDimensionKeyMap) == null) {
-                    mapReduce.put(cellMultiDimensionKeyMap,
-                            new ArrayList<Document>());
-                }
-
-                String measureField = (String) customOlapHaspMap.getField();
-                ObjectId prevID = customOlapHaspMap.getId();
-
-                if (measureField == null) {
-                    throw new Exception(customOlapHaspMap.toString()//
-                            .
-                            concat(" does not have a \"field\" key<br/>")//
-                            .
-                            concat("It seems the new record Map missed the \"field\" key."));
-                }
-
-                recordMap.append(measureField, customOlapHaspMap.getValue());
-
-                if (recordMap.get(MONGO_ID) != null && !recordMap.get(MONGO_ID).
-                        equals(customOlapHaspMap.getId())) {
-                    String errorMessage = "We do not expect more than one value in olap view at the save state. "
-                            + "More than one record._id had been deteced on the cell." + cellMultiKey;
-                    throw new Exception(errorMessage);
-                }
-
-                if (prevID != null) {
-                    recordMap.put(MONGO_ID, prevID);
-                }
-                /**
-                 * ON FLY REDUCE PHASE
-                 */
-                List<Document> mappedList = mapReduce.get(
-                        cellMultiDimensionKeyMap);
-
-                if (mappedList.isEmpty()) {
-                    mappedList.add(recordMap);
-                } else {
-                    Document prevRecordMap = mappedList.get(
-                            mappedList.size() - 1);
-                    prevRecordMap.putAll(recordMap);
-                }
-            }
-        }
-
-        /**
-         * prepare and save
-         */
-        Date upsertDate = new Date();
-
-        for (CellMultiDimensionKey cellMultiDimensionKey : mapReduce.keySet()) {
-            for (Document recordMapValue : mapReduce.get(cellMultiDimensionKey)) {
-                Document indexRecord = new Document();
-
-                /**
-                 * Should be merged with it map from mapReduce
-                 */
-                for (MyField coordinate : cellMultiDimensionKey.getCoordinates()) {
-                    String fieldKey = coordinate.getKey();
-                    indexRecord.put(fieldKey, coordinate.getId());
-                    //FIXME we just hope that forms and field key have the same value
-                    if (indexRecord.get(fieldKey) == null && coordinate.
-                            getItemsAsMyItems() == null) {
-                        indexRecord.put(fieldKey, coordinate.getDefaultValue());
-                    }
-                }
-
-                indexRecord.put(FORMS, formService.getMyForm().
-                        getKey());
-                indexRecord.putAll(autosetMapValues);
-
-                recordMapValue.putAll(indexRecord);
-
-                ObjectId objectID = (ObjectId) recordMapValue.get(MONGO_ID);
-
-                recordMapValue.put(OPERATOR_LDAP_UID, loginController.
-                        getLoggedUserDetail().
-                        getUsername());
-                recordMapValue.put(UPSERT_DATE, upsertDate);
-
-                if (objectID == null) {
-                    Document index = new Document();
-                    for (String key : indexRecord.keySet()) {
-                        index.put(key, 1);
-                    }
-                    mongoDbUtil.createIndex(formService.getMyForm(), index);
-                    mongoDbUtil.updateMany(formService.getMyForm(), indexRecord,
-                            new Document(recordMapValue));
-                } else {
-                    Document searchPart = new Document(MONGO_ID, objectID);
-                    Document updatePart = new Document();
-                    recordMapValue.remove(MONGO_ID);
-                    updatePart.put("$set", new Document(recordMapValue));
-
-//                    if (true) {//tarihçe alınsın mı .detect from databankOrganizationStatus
-//                        //retrieve current value from db
-//                        DBObject dbObject = dbCollection.findOne(searchPart);
-//                        Object currentValue = dbObject.get("tradedVolume");
-//                        Object nextValue = recordMapValue.get("tradedVolume");
-//                        //is there any change
-//                        if (nextValue != null && !nextValue.equals(currentValue)) {
-//                            updatePart.put("$push", new Document("cellVersion", currentValue));
-//                        }
-//                    }
-                    mongoDbUtil.updateMany(formService.getMyForm(), searchPart,
-                            updatePart);
-                }
-            }
-        }
-
-        repositoryService
-                .runEventPostSave(new Document(getFilter()), formService.
-                        getMyForm(), null);
-
+        repositoryService.runEventPostSave(new Document(getFilter()), myForm, null);
         return null;
     }
 

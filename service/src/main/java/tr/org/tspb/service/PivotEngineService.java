@@ -1,21 +1,34 @@
 package tr.org.tspb.service;
 
+import static tr.org.tspb.constants.ProjectConstants.COMMON;
 import static tr.org.tspb.constants.ProjectConstants.DIEZ;
 import static tr.org.tspb.constants.ProjectConstants.DOLAR;
+import static tr.org.tspb.constants.ProjectConstants.DOLAR_GTE;
+import static tr.org.tspb.constants.ProjectConstants.DOLAR_IN;
+import static tr.org.tspb.constants.ProjectConstants.DOLAR_LTE;
+import static tr.org.tspb.constants.ProjectConstants.DOLAR_NE;
 import static tr.org.tspb.constants.ProjectConstants.DOLAR_SET;
 import static tr.org.tspb.constants.ProjectConstants.FIELDS_ROW;
 import static tr.org.tspb.constants.ProjectConstants.FORMS;
 import static tr.org.tspb.constants.ProjectConstants.FORM_DB;
 import static tr.org.tspb.constants.ProjectConstants.MEASURE;
+import static tr.org.tspb.constants.ProjectConstants.MEMBER;
 import static tr.org.tspb.constants.ProjectConstants.MESSAGE;
 import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
+import static tr.org.tspb.constants.ProjectConstants.MONGO_LDAP_UID;
+import static tr.org.tspb.constants.ProjectConstants.NAME;
 import static tr.org.tspb.constants.ProjectConstants.ON_USER_ROLE;
 import static tr.org.tspb.constants.ProjectConstants.OPERATOR_LDAP_UID;
+import static tr.org.tspb.constants.ProjectConstants.PERIOD;
 import static tr.org.tspb.constants.ProjectConstants.RESULT;
 import static tr.org.tspb.constants.ProjectConstants.RETVAL;
+import static tr.org.tspb.constants.ProjectConstants.TEMPLATE;
 import static tr.org.tspb.constants.ProjectConstants.UPSERT_DATE;
+import static tr.org.tspb.constants.ProjectConstants.UYSDB;
+import static tr.org.tspb.constants.ProjectConstants.VALUE;
 
 import com.google.gson.Gson;
+import com.mongodb.BasicDBList;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.UpdateOptions;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -419,5 +432,220 @@ public class PivotEngineService implements Serializable {
         nestedHeaders.add(map);
 
         return nestedHeaders;
+    }
+
+    /**
+     * Exposes the underlying {@link MongoDbUtilIntr} for helper providers such as {@code ItemProvider}.
+     */
+    public MongoDbUtilIntr getMongoDbUtil() {
+        return mongoDbUtil;
+    }
+
+    /**
+     * Fetches a member's single simple-pivot record document.
+     */
+    public Document findSimplePivotRecord(FmsForm myForm, ObjectId memberId) {
+        if (myForm == null || memberId == null) {
+            return null;
+        }
+        return mongoDbUtil.findOne(myForm.getDb(), myForm.getTable(), Filters.eq(MEMBER, memberId));
+    }
+
+    /**
+     * Upserts or updates a simple-pivot record after verifying caller ownership.
+     *
+     * @return {@code true} if saved, {@code false} if caller is not authorized for the record.
+     */
+    public boolean saveSimplePivotRecord(
+            FmsForm myForm,
+            ObjectId loginId,
+            ObjectId recordObjectId,
+            ObjectId recordMemberId,
+            Document recordDoc) {
+        if (recordObjectId == null) {
+            mongoDbUtil.upsertOne(myForm.getDb(), myForm.getTable(), Filters.eq(MEMBER, loginId), recordDoc);
+            return true;
+        }
+        if (loginId != null && loginId.equals(recordMemberId)) {
+            mongoDbUtil.updateOne(myForm.getDb(), myForm.getTable(), Filters.eq(MONGO_ID, recordObjectId), recordDoc);
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Loads available {@code dataBankTemplate} options for pivot resave.
+     */
+    public List<Document> findResaveTemplates() {
+        List<Document> docs = mongoDbUtil.find(UYSDB, "dataBankTemplate",
+                new Document(FORMS, TEMPLATE), new Document(NAME, 1), null);
+        return docs != null ? docs : Collections.emptyList();
+    }
+
+    /**
+     * Loads member options for pivot resave.
+     */
+    public List<Document> findResaveMembers(String loginFormKey) {
+        List<Document> docs = mongoDbUtil.find(UYSDB, COMMON,
+                Filters.and(
+                        Filters.eq(FORMS, loginFormKey),
+                        Filters.eq(MONGO_LDAP_UID, new Document(DOLAR_NE, "empty"))),
+                new Document(MONGO_LDAP_UID, 1), null);
+        return docs != null ? docs : Collections.emptyList();
+    }
+
+    /**
+     * Loads period options for pivot resave.
+     */
+    public List<Document> findResavePeriods() {
+        List<Document> docs = mongoDbUtil.find(UYSDB, COMMON,
+                new Document(FORMS, PERIOD), new Document(NAME, 1), null);
+        return docs != null ? docs : Collections.emptyList();
+    }
+
+    /**
+     * Loads an {@code _id -> name} map from {@code uysdb.common} for a given form key.
+     */
+    public Map<ObjectId, String> loadCommonNameCache(String formKey) {
+        Map<ObjectId, String> cache = new HashMap<>();
+        List<Document> docs = mongoDbUtil.findWithProjection(
+                UYSDB, COMMON, new Document(FORMS, formKey),
+                new Document(MONGO_ID, true).append(NAME, true));
+        if (docs != null) {
+            for (Document doc : docs) {
+                Object id = doc.get(MONGO_ID);
+                if (id instanceof ObjectId oid) {
+                    cache.put(oid, doc.getString(NAME));
+                }
+            }
+        }
+        return cache;
+    }
+
+    /**
+     * Queries and sorts {@code dataBankOrganizationStatus} documents matching resave filters.
+     */
+    public List<Document> findResaveOrgStatuses(
+            int periodStart,
+            int periodEnd,
+            String templateIdStr,
+            String memberIdStr,
+            Map<ObjectId, String> memberNameCache) {
+        BasicDBList statusList = new BasicDBList();
+        statusList.add("ONAYLANDI");
+        statusList.add("İNCELENİYOR");
+
+        Document periodQuery = new Document(VALUE,
+                new Document(DOLAR_GTE, periodStart).append(DOLAR_LTE, periodEnd));
+        List<Document> cursorPeriod = mongoDbUtil.find(UYSDB, COMMON, periodQuery);
+        BasicDBList periodList = new BasicDBList();
+        if (cursorPeriod != null) {
+            for (Document d : cursorPeriod) {
+                periodList.add(d.get(MONGO_ID));
+            }
+        }
+
+        Document query = new Document()
+                .append("workflowStatus.name", new Document(DOLAR_IN, statusList))
+                .append(PERIOD, new Document(DOLAR_IN, periodList));
+        if (templateIdStr != null) {
+            query.append(TEMPLATE, new ObjectId(templateIdStr));
+        }
+        if (memberIdStr != null && !"none".equals(memberIdStr)) {
+            query.append(MEMBER, new ObjectId(memberIdStr));
+        }
+
+        List<Document> orgStatusList = mongoDbUtil.find(UYSDB, "dataBankOrganizationStatus", query);
+        if (orgStatusList == null) {
+            return Collections.emptyList();
+        }
+        orgStatusList.sort((t1, t2) -> {
+            String o1 = memberNameCache.getOrDefault(t1.get(MEMBER), "");
+            String o2 = memberNameCache.getOrDefault(t2.get(MEMBER), "");
+            return o1.compareToIgnoreCase(o2);
+        });
+        return orgStatusList;
+    }
+
+    /**
+     * Looks up a single document in {@code uysdb.common} by form key and {@code _id}.
+     */
+    public Document findCommonByFormAndId(String formKey, ObjectId id) {
+        return mongoDbUtil.findOne(UYSDB, COMMON, new Document(FORMS, formKey).append(MONGO_ID, id));
+    }
+
+    /**
+     * Looks up a single document in {@code uysdb.dataBankTemplate} by {@code _id}.
+     */
+    public Document findTemplateById(ObjectId id) {
+        return mongoDbUtil.findOne(UYSDB, "dataBankTemplate", new Document(FORMS, TEMPLATE).append(MONGO_ID, id));
+    }
+
+    /**
+     * Persists recalculated pivot cells during batch resave for a specific {@code (member, period, template)}.
+     */
+    @SuppressWarnings("unchecked")
+    public void persistResaveCells(
+            FmsForm myForm,
+            Map<CellMultiDimensionKey, List<CustomOlapHashMap>> pivotData,
+            String loginFkField,
+            ObjectId memberId,
+            ObjectId periodId,
+            ObjectId templateId) throws Exception {
+        Map<CellMultiDimensionKey, List<Document>> mapReduce = new HashMap<>();
+
+        for (Map.Entry<CellMultiDimensionKey, List<CustomOlapHashMap>> entry : pivotData.entrySet()) {
+            CellMultiDimensionKey cellMultiKey = entry.getKey();
+            CellMultiDimensionKey pureKey = eliminateMeasureCoordinate(cellMultiKey);
+            Document recordMap = new Document();
+
+            for (CustomOlapHashMap cell : entry.getValue()) {
+                List<Document> mappedList = mapReduce.computeIfAbsent(pureKey, k -> new ArrayList<>());
+                String measureField = cell.getField();
+                ObjectId prevID = cell.getId();
+                if (measureField == null) {
+                    throw new Exception(cell.toString().concat(" does not have a \"field\" key."));
+                }
+                recordMap.append(measureField, cell.getValue());
+                if (recordMap.get(MONGO_ID) != null && !recordMap.get(MONGO_ID).equals(prevID)) {
+                    throw new Exception("More than one record._id detected on cell " + cellMultiKey);
+                }
+                if (prevID != null) {
+                    recordMap.put(MONGO_ID, prevID);
+                }
+                if (mappedList.isEmpty()) {
+                    mappedList.add(recordMap);
+                } else {
+                    mappedList.get(mappedList.size() - 1).putAll(recordMap);
+                }
+            }
+        }
+
+        for (Map.Entry<CellMultiDimensionKey, List<Document>> entry : mapReduce.entrySet()) {
+            CellMultiDimensionKey dimKey = entry.getKey();
+            for (Document recordMapValue : entry.getValue()) {
+                Document indexRecord = new Document();
+                for (MyField coordinate : dimKey.getCoordinates()) {
+                    indexRecord.put(coordinate.getKey(), coordinate.getId());
+                }
+                indexRecord.put(FORMS, myForm.getKey());
+                indexRecord.put(loginFkField, memberId);
+                indexRecord.put(PERIOD, periodId);
+                indexRecord.put(TEMPLATE, templateId);
+
+                recordMapValue.putAll(indexRecord);
+                ObjectId objectID = (ObjectId) recordMapValue.get(MONGO_ID);
+                if (objectID == null) {
+                    Document index = new Document();
+                    for (String key : indexRecord.keySet()) {
+                        index.put(key, 1);
+                    }
+                    mongoDbUtil.createIndex(myForm, index);
+                    mongoDbUtil.updateMany(myForm, indexRecord, new Document(recordMapValue));
+                } else {
+                    mongoDbUtil.updateOne(myForm.getDb(), myForm.getTable(), Filters.eq(MONGO_ID, objectID), recordMapValue);
+                }
+            }
+        }
     }
 }
