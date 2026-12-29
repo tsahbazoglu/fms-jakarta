@@ -18,7 +18,6 @@ import jakarta.faces.event.ValueChangeEvent;
 import jakarta.faces.model.SelectItem;
 import jakarta.inject.Inject;
 import org.bson.Document;
-import org.bson.types.ObjectId;
 import org.primefaces.model.FilterMeta;
 import org.primefaces.model.LazyDataModel;
 import org.primefaces.model.SortMeta;
@@ -30,9 +29,8 @@ import tr.org.tspb.datamodel.pojo.ComponentType;
 import tr.org.tspb.service.FilterService;
 import tr.org.tspb.common.services.BaseService;
 import tr.org.tspb.service.FormService;
-import tr.org.tspb.util.qualifier.KeepOpenQualifier;
+import tr.org.tspb.service.TableQueryService;
 import tr.org.tspb.util.service.DlgCtrl;
-import tr.org.tspb.util.tools.MongoDbUtilIntr;
 
 /**
  *
@@ -44,8 +42,7 @@ public abstract class AbstractViewer implements FmsOnFlyData, Serializable {
     protected Logger logger;
 
     @Inject
-    @KeepOpenQualifier
-    protected MongoDbUtilIntr mongoDbUtil;
+    protected TableQueryService tableQueryService;
 
     @Inject
     protected AppScopeSrvCtrl uysApplicationMB;
@@ -73,30 +70,7 @@ public abstract class AbstractViewer implements FmsOnFlyData, Serializable {
     private MyField selectedField;
 
     public List<String> createFormMsg(FmsForm myForm) {
-        List<String> msgs = new ArrayList<>();
-
-        if (myForm.getConstantNote() != null && !myForm.getConstantNote().
-                isEmpty()) {
-            msgs.add(myForm.getConstantNote());
-        }
-        if (myForm.getUserConstantNoteList() != null) {
-            for (String message : myForm.getUserConstantNoteList()) {
-                msgs.add(message);
-            }
-        }
-        if (myForm.getMyActions().
-                isSave() && myForm.getReadOnlyNote() != null) {
-            msgs.add(myForm.getReadOnlyNote());
-        }
-        if (myForm.getFuncNote() != null) {
-            Document commandResult = mongoDbUtil.runCommand(myForm.getDb(),
-                    myForm.getFuncNote(), filterService.getTableFilterCurrent());
-            String commandResultValue = commandResult.getString(RETVAL);
-            if (commandResultValue != null) {
-                msgs.add(commandResultValue);
-            }
-        }
-        return msgs;
+        return tableQueryService.createFormMessages(myForm, filterService.getTableFilterCurrent());
     }
 
     public LazyDataModel<Map> getData() {
@@ -118,16 +92,7 @@ public abstract class AbstractViewer implements FmsOnFlyData, Serializable {
             public List<Map> load(int first, int pageSize,
                     Map<String, SortMeta> sortBy,
                     Map<String, FilterMeta> filterBy) {
-                List<Map> randomCars = new ArrayList<>();
-                for (Object obj : list) {
-                    try {
-                        randomCars.add(mongoDbUtil.wrapIt(formService.
-                                getMyForm(), (Document) obj));
-                    } catch (NullNotExpectedException ex) {
-                        logger.error("error occured", ex);
-                    }
-                }
-                return randomCars;
+                return tableQueryService.wrapDocuments(formService.getMyForm(), list);
             }
 
             @Override
@@ -155,14 +120,7 @@ public abstract class AbstractViewer implements FmsOnFlyData, Serializable {
 
     @Override
     public Map retriveRowData(String rowKey) {
-        if (rowKey.contains("-")) {
-            return null;
-        }
-        ObjectId id = new ObjectId(rowKey);
-        Document object = mongoDbUtil.findOne(formService.getMyForm().
-                getDb(), formService.getMyForm().
-                        getTable(), new Document(MONGO_ID, id));
-        return object;
+        return tableQueryService.findRowByKey(formService.getMyForm(), rowKey);
     }
 
     public String getInputText() {
@@ -257,19 +215,19 @@ public abstract class AbstractViewer implements FmsOnFlyData, Serializable {
                 put(mbName, objectMB);
     }
 
-    protected void showOKMessage(String okMessage) {
+    public void showOKMessage(String okMessage) {
         addMessage(null, MessageFormat.format("{0}", okMessage),
                 okMessage,
                 FacesMessage.SEVERITY_INFO);
     }
 
-    protected void showNOKMessage(String nokMessage) {
+    public void showNOKMessage(String nokMessage) {
         addMessage(null, MessageFormat.format("{0}", nokMessage),
                 nokMessage,
                 FacesMessage.SEVERITY_ERROR);
     }
 
-    protected void addMessage(String componentId, String summary, String message,
+    public void addMessage(String componentId, String summary, String message,
             Severity severity) {
         FacesContext.getCurrentInstance().
                 addMessage(componentId, new FacesMessage(severity, summary,

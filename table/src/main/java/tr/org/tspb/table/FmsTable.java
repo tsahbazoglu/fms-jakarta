@@ -55,7 +55,9 @@ import tr.org.tspb.constants.exceptions.NullNotExpectedException;
 import tr.org.tspb.common.services.LoginController;
 import tr.org.tspb.util.crypt.RandomString;
 import tr.org.tspb.common.services.MailService;
+import tr.org.tspb.service.OneDimPageService;
 import tr.org.tspb.service.RepositoryService;
+import tr.org.tspb.service.TableModifyService;
 import tr.org.tspb.constants.exceptions.FormConfigException;
 import tr.org.tspb.constants.exceptions.MongoOrmFailedException;
 import tr.org.tspb.constants.exceptions.UserException;
@@ -90,6 +92,12 @@ public abstract class FmsTable extends FmsTableView {
 
     @Inject
     protected CalcService calcService;
+
+    @Inject
+    protected OneDimPageService oneDimPageService;
+
+    @Inject
+    protected TableModifyService tableModifyService;
 
     protected MyMap crudObject;
 
@@ -205,40 +213,21 @@ public abstract class FmsTable extends FmsTableView {
         uploadedFile = event.getFile();
 
         try {
-            switch (WRITE_TO) {
-                case "GRIDFS_DB" -> {
-                    Document metadata = new Document();
-
-                    if (crudObject.get("_id") instanceof ObjectId) {
-                        metadata.put(CRUD_OBJECT_ID, (ObjectId) crudObject.get("_id"));
-                    } else {
-                        // null points to the fact that this record(file) is not related yet.
-                        // we will use this NULL state during the search over all other forms
-                        metadata.put(CRUD_OBJECT_ID, null);
-                    }
-
-                    metadata.put(SELECT_FORM_KEY, formService.getMyForm().getKey());
-                    metadata.put("selectFormName", formService.getMyForm().getName());
-                    metadata.put("username", loginController.getLoggedUserDetail().getUsername());
-
-                    String uploadTable = baseService.getProperties().getUploadTable();
-
-                    String fileName = uploadedFile.getFileName();
-
-                    try (InputStream inputStream = uploadedFile.getInputStream()) {
-                        ObjectId fileId = mongoDbUtil.createFile(uploadTable, fileName, inputStream, metadata);
-                    }
-                }
-                case "FILESISTEM" -> {
-                }
-                case "FILESISTEM_AND_DATABASE" -> {
-                }
-                default -> {
+            if ("GRIDFS_DB".equals(WRITE_TO)) {
+                ObjectId crudObjectId = (crudObject.get("_id") instanceof ObjectId oid) ? oid : null;
+                try (InputStream inputStream = uploadedFile.getInputStream()) {
+                    oneDimPageService.uploadFile(
+                            baseService.getProperties().getUploadTable(),
+                            uploadedFile.getFileName(),
+                            inputStream,
+                            crudObjectId,
+                            formService.getMyForm(),
+                            loginController.getLoggedUserDetail().getUsername());
                 }
             }
         } catch (Exception ex) {
             logger.error("error occured", ex);
-            dialogController.showPopupError(ex.toString());
+            dialogController.showPopupError("Dosya yükleme işlemi sırasında bir hata oluştu.");
         }
 
         refreshUploadedFileList();
@@ -258,15 +247,15 @@ public abstract class FmsTable extends FmsTableView {
         return null;
     }
 
-    private String deleteFile(String objectId) {
+    public String deleteFile(String objectId) {
         if (formService.getMyForm().getMyActions().isDelete()) {
-            mongoDbUtil.removeFile(baseService.getProperties().getUploadTable(), new ObjectId(objectId));
+            oneDimPageService.deleteFile(baseService.getProperties().getUploadTable(), objectId);
             refreshUploadedFileList();
         }
         return null;
     }
 
-    protected void refreshUploadedFileList() {
+    public void refreshUploadedFileList() {
         Object idValue = this.crudObject.get(MONGO_ID);
         logger.info("refreshUploadedFileList for  : " + idValue);
 
@@ -413,99 +402,38 @@ public abstract class FmsTable extends FmsTableView {
         }
         currentProcessingField = null;
 
-        String operatorLdapUID = username;
-
-        Document result;
-
-        if (operatedObject.get(MONGO_ID) != null) {
-
-            Bson query = Filters.eq(MONGO_ID, operatedObject.get(MONGO_ID));
-
-            mongoDbUtil.updateOne(inode.getDb(), inode.getTable(), query, operatedObject);
-
-            result = mongoDbUtil.findOne(inode.getDb(), inode.getTable(), query);
-        } else {
-            // still no way to get the just inserted object id. 
-            // we dont wont to create id on java side. we want to leave this job to mongodb.
-            // for ease retrieving the just inserted object we add an additonal retrieve InsertId to object
-            // it can be easly removed later.
-
-            String toBeRetrivedValue = String.format("s:%s_r:%s_t:%s_u:%s_c:%s", sessionId,//
-                    new RandomString(32).nextString(),//
-                    new Date().getTime(),//
-                    username,//
-                    myForm.getTable());
-
-            Document record = new Document(operatedObject).append(UYS_EASY_FIND_KEY, toBeRetrivedValue);
-
-            try {
-
-                for (String key : record.keySet()) {
-                    if (record.get(key) instanceof Object[]) {
-                        Object[] multiValues = (Object[]) record.get(key);
-                        List<String> list = new ArrayList<>();
-                        for (Object obj : multiValues) {
-                            list.add(obj.toString());
-                        }
-                        record.put(key, list);
-                    }
+        for (String key : new ArrayList<>(operatedObject.keySet())) {
+            if (operatedObject.get(key) instanceof Object[] multiValues) {
+                List<String> list = new ArrayList<>(multiValues.length);
+                for (Object obj : multiValues) {
+                    list.add(obj.toString());
                 }
-                mongoDbUtil.insertOne(inode.getDb(), inode.getTable(), record);
-            } catch (MongoWriteException ex) {
-                throw new FormConfigException(ex.getMessage(), ex);
+                operatedObject.put(key, list);
             }
-
-            result = mongoDbUtil.findOne(inode.getDb(), inode.getTable(), new Document(UYS_EASY_FIND_KEY, toBeRetrivedValue));
-
-            operatedObject.append(MONGO_ID, record.get(MONGO_ID));
-
         }
 
-        for (String fieldKey : myForm.getFieldsKeySet()) {
-            currentProcessingField = fieldKey;
-            MyField myField = myForm.getField(fieldKey);
-            if (myField.getCalculateAfterSave()) {
-                result.put(fieldKey, calcService.calculateValue(operatedObject, myField, FacesContext.getCurrentInstance()));
+        OneDimPageService.PersistResult persistResult = oneDimPageService.persistOneDimensionRecord(
+                operatedObject,
+                myForm,
+                filterService.getTableFilterCurrent(),
+                username,
+                ip,
+                sessionId,
+                enableHistoryOnSave,
+                listFileData,
+                baseService.getProperties().getUploadTable());
+
+        Document result = persistResult.savedDocument();
+        if (result != null) {
+            for (String fieldKey : myForm.getFieldsKeySet()) {
+                currentProcessingField = fieldKey;
+                MyField myField = myForm.getField(fieldKey);
+                if (myField.getCalculateAfterSave()) {
+                    result.put(fieldKey, calcService.calculateValue(operatedObject, myField, FacesContext.getCurrentInstance()));
+                }
             }
         }
         currentProcessingField = null;
-
-        if (enableHistoryOnSave) {
-            try {
-                MongoDbVersion.instance(mongoDbUtil).archive(//
-                        inode.getDb(),//
-                        inode.getVersionCollection(),//
-                        myForm.getKey(),//
-                        result, //
-                        ip, //
-                        operatorLdapUID,//
-                        inode.getVersionFields());
-            } catch (Exception ex) {
-                logger.error("error occured", ex);
-            }
-        }
-
-        //begin : provide uploaded file relation
-        if (!listFileData.isEmpty()) {
-            List<ObjectId> listOfFileIDs = new ArrayList<>();
-
-            for (Map map : listFileData) {
-                listOfFileIDs.add(new ObjectId((String) map.get(FILE_ID)));
-            }
-
-            mongoDbUtil.updateMany(baseService.getProperties().getUploadTable(), "fs.files", new Document(MONGO_ID, new Document(DOLAR_IN, listOfFileIDs)), new Document(METADATA_CRUD_OBJECT_ID, result.get(MONGO_ID)));
-
-            if ("iondb".equals(myForm.getDb()) && !myForm.isHasAttachedFiles()) {
-                /*
-                 eimza bidirim formlarında 
-                 eğer formun eki ajax olarak schemadan kaldırıldıysa
-                 kayderken daha önceden eklenen ekleri sil. aksi takdirde bunlar eimzaya yansıyor
-                 */
-
-                mongoDbUtil.removeFile(baseService.getProperties().getUploadTable(), new BasicDBObject().append(METADATA_CRUD_OBJECT_ID, result.get(MONGO_ID)).append("metadata.username", username));
-            }
-        }
-        //end : provide uploaded file relation
 
         try {
             PostSaveResult postSaveResult = repositoryService.runEventPostSave(operatedObject, myForm, null);
@@ -543,89 +471,27 @@ public abstract class FmsTable extends FmsTableView {
         return (ObjectId) result.get(MONGO_ID);
     }
 
-    protected String deleteObject(LoginController loginMB, FmsForm myForm, MyMap crudObject) throws Exception {
-        String collection = myForm.getTable();
-
+    public String deleteObject(LoginController loginMB, FmsForm myForm, MyMap crudObject) throws Exception {
         ObjectId objectID = (ObjectId) crudObject.get(MONGO_ID);
         if (objectID != null) {
-
             Document toBeDeleted = repositoryService.expandCrudObject(myForm, new Document(crudObject));
-
-            mongoDbUtil.trigger(toBeDeleted, myForm.getEventPreDelete(), loginController.getRolesAsList());
-
-            if (myForm.getDeleteChildsOnDelete()) {
-                deleteChilds(myForm, objectID);
-            } else {
-                checkChilds(myForm, objectID);
-            }
-
-            mongoDbUtil.deleteMany(myForm.getDb(), collection, new Document(MONGO_ID, objectID));
-
-            TagEvent postDelete = myForm.getEventPostDelete();
-            if (postDelete != null && TagEvent.TagEventType.externalApi.equals(postDelete.getType())) {
-
-                String memberIdAsStr = ((ObjectId) crudObject.get("member")).toHexString();
-                String periodIdAsStr = ((ObjectId) crudObject.get("period")).toHexString();
-
-                Map<String, Object> requestPayload = new HashMap<>();
-                requestPayload.put("member", memberIdAsStr);
-                requestPayload.put("period", periodIdAsStr);
-                requestPayload.put("table", myForm.getTable());
-
-                String TARGET_URL = "http://localhost:8080" + postDelete.getUri();
-
-                // 2. Instantiate the native Jakarta REST client worker engine
-                try (Client client = ClientBuilder.newClient()) {
-                    // 3. Dispatch the HTTP POST execution payload over the wire
-                    Response response = client.target(TARGET_URL)
-                            .request(MediaType.APPLICATION_JSON)
-                            .header("X-API-KEY", myForm.getMyProject().getApiToken()).header("X-API-PROJECT", myForm.getMyProject().getKey())
-                            .post(Entity.entity(requestPayload, MediaType.APPLICATION_JSON));
-                    // 4. Validate output response signals cleanly
-                    if (response.getStatus() == Response.Status.OK.getStatusCode()) {
-                        String jsonResponse = response.readEntity(String.class);
-                        System.out.println("Success response signature received from service: " + jsonResponse);
-                    } else {
-                        System.err.println("Failed to execute. HTTP Status Code: " + response.getStatus());
-                        System.err.println("Error output detail: " + response.readEntity(String.class));
-                    }
-                    response.close();
-                } catch (Exception e) {
-                    e.printStackTrace();
-                }
-
-
-            } else {
-                mongoDbUtil.trigger(repositoryService.expandCrudObject(myForm, new Document(crudObject)), myForm.getEventPostDelete(), loginController.getRolesAsList());
-            }
-
+            tableModifyService.deleteTableRecord(
+                    myForm,
+                    objectID,
+                    toBeDeleted,
+                    loginController.getRolesAsList(),
+                    crudObject.get("member"),
+                    crudObject.get("period"));
 
             for (Map entry : listFileData) {
                 deleteFile(entry.get("fileID").toString());
             }
 
             crudObject = ogmCreator.getCrudObject();
-
         }
         dialogController.hidePopup(CRUD_OPERATION_DIALOG2);
 
         return null;
-    }
-
-    private void checkChilds(FmsForm myForm, ObjectId objectID) throws Exception {
-        List<ChildFilter> childFilters = myForm.getChilds();
-        for (ChildFilter childFilter : childFilters) {
-            if (mongoDbUtil.findOne(childFilter.getDb(), childFilter.getTable(), Filters.eq(childFilter.getFieldKey(), objectID)) != null) {
-                throw new Exception(childFilter.print(objectID));
-            }
-        }
-    }
-
-    private void deleteChilds(FmsForm myForm, ObjectId objectID) throws Exception {
-        List<ChildFilter> childFilters = myForm.getChilds();
-        for (ChildFilter childFilter : childFilters) {
-            mongoDbUtil.deleteMany(childFilter.getDb(), childFilter.getTable(), new Document(childFilter.getFieldKey(), objectID));
-        }
     }
 
     public String copyObject(FmsForm myForm, LoginController loginMB, MyMap crudObject) throws Exception {
@@ -702,13 +568,12 @@ public abstract class FmsTable extends FmsTableView {
         return Collections.unmodifiableList(historyColumnModel);
     }
 
-    protected MyMap prepareCrudObject(Map rowData) {
+    public MyMap prepareCrudObject(Map rowData) {
 
         MyMap crudObject = ogmCreator.getCrudObject();
 
         crudObject.clear();
 
-        //FIXME Why?
         if (Boolean.TRUE.equals(rowData.get(CALCULATE))) {
             return null;
         }
@@ -720,11 +585,8 @@ public abstract class FmsTable extends FmsTableView {
             MyField myField = formService.getMyForm().getField(key);
 
             if (myField != null && myField.isAutoComplete()) {
-
                 FmsFieldItems myItems = myField.getItemsAsMyItems();
-
-                Document doc = mongoDbUtil.findOne(myItems.getDb(), myItems.getTable(), Filters.eq(MONGO_ID, rowData.get(key)));
-
+                Document doc = tableModifyService.findAutoCompleteDocument(myItems, rowData.get(key));
                 crudObject.put(key, PlainRecordData.getPlainRecord(doc, myItems));
             }
         }
@@ -740,11 +602,7 @@ public abstract class FmsTable extends FmsTableView {
                 objectId = ((MyBaseRecord) crudObject.get(MONGO_ID)).getObjectId();
             }
 
-            Map<String, List> map = MongoDbVersion.instance(mongoDbUtil).fetch(//
-                    formService.getMyForm(),//
-                    formService.getMyForm().getDb(), //
-                    formService.getMyForm().getVersionCollection(), //
-                    objectId, formService.getMyForm().getVersionFields());
+            Map<String, List> map = oneDimPageService.fetchVersionHistory(formService.getMyForm(), objectId);
 
             historyColumnModel = map.get(COLUMN_LIST);
             versionHistory = map.get(ROW_LIST);

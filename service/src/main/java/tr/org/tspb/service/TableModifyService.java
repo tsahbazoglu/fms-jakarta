@@ -13,7 +13,13 @@ import com.mongodb.client.model.Filters;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import java.io.Serializable;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -27,11 +33,13 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tr.org.tspb.constants.exceptions.NullNotExpectedException;
 import tr.org.tspb.converter.base.SelectOneObjectIdConverter;
+import tr.org.tspb.datamodel.dao.ChildFilter;
 import tr.org.tspb.datamodel.dao.CtrlItems;
 import tr.org.tspb.datamodel.dao.FmsFieldItems;
 import tr.org.tspb.datamodel.dao.FmsForm;
 import tr.org.tspb.datamodel.dao.MyField;
 import tr.org.tspb.datamodel.dao.MyMap;
+import tr.org.tspb.datamodel.dao.TagEvent;
 import tr.org.tspb.datamodel.dp.nullobj.PlainRecordData;
 import tr.org.tspb.datamodel.pojo.MyConstraintFormula;
 import tr.org.tspb.datamodel.pojo.MyControlResult;
@@ -49,6 +57,9 @@ import tr.org.tspb.util.tools.MongoDbUtilIntr;
 public class TableModifyService implements Serializable {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(TableModifyService.class);
+    private static final HttpClient SHARED_HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
 
     public static final String FAIL_LIST = "failList";
     public static final String SUCCESS_LIST = "successList";
@@ -455,5 +466,80 @@ public class TableModifyService implements Serializable {
         }
         List<Document> docs = mongoDbUtil.find(db, collection, Filters.in(MONGO_ID, ids));
         return docs != null ? docs : Collections.emptyList();
+    }
+
+    /**
+     * Fetches an autocomplete reference document by {@code _id}.
+     */
+    public Document findAutoCompleteDocument(FmsFieldItems myItems, Object id) {
+        if (myItems == null || id == null) {
+            return null;
+        }
+        return mongoDbUtil.findOne(myItems.getDb(), myItems.getTable(), Filters.eq(MONGO_ID, id));
+    }
+
+    /**
+     * Executes pre-delete trigger, child cascade/guard checks, record deletion, and post-delete
+     * webhook/trigger for a 2D table record.
+     */
+    public void deleteTableRecord(
+            FmsForm myForm,
+            ObjectId objectId,
+            Document expandedToBeDeleted,
+            List<String> roles,
+            Object memberId,
+            Object periodId) throws Exception {
+        if (myForm == null || objectId == null) {
+            return;
+        }
+
+        mongoDbUtil.trigger(expandedToBeDeleted, myForm.getEventPreDelete(), roles);
+
+        if (myForm.getDeleteChildsOnDelete()) {
+            for (ChildFilter childFilter : myForm.getChilds()) {
+                mongoDbUtil.deleteMany(childFilter.getDb(), childFilter.getTable(),
+                        new Document(childFilter.getFieldKey(), objectId));
+            }
+        } else {
+            for (ChildFilter childFilter : myForm.getChilds()) {
+                if (mongoDbUtil.findOne(childFilter.getDb(), childFilter.getTable(),
+                        Filters.eq(childFilter.getFieldKey(), objectId)) != null) {
+                    throw new Exception(childFilter.print(objectId));
+                }
+            }
+        }
+
+        mongoDbUtil.deleteMany(myForm.getDb(), myForm.getTable(), new Document(MONGO_ID, objectId));
+
+        TagEvent postDelete = myForm.getEventPostDelete();
+        if (postDelete != null && TagEvent.TagEventType.externalApi.equals(postDelete.getType())) {
+            String memberIdAsStr = memberId instanceof ObjectId oid ? oid.toHexString() : String.valueOf(memberId);
+            String periodIdAsStr = periodId instanceof ObjectId oid ? oid.toHexString() : String.valueOf(periodId);
+
+            Document payload = new Document()
+                    .append("member", memberIdAsStr)
+                    .append("period", periodIdAsStr)
+                    .append("table", myForm.getTable());
+            String targetUrl = "http://localhost:8080" + postDelete.getUri();
+            try {
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(targetUrl))
+                        .timeout(Duration.ofSeconds(15))
+                        .header("Content-Type", "application/json")
+                        .header("X-API-KEY", String.valueOf(myForm.getMyProject().getApiToken()))
+                        .header("X-API-PROJECT", String.valueOf(myForm.getMyProject().getKey()))
+                        .POST(HttpRequest.BodyPublishers.ofString(payload.toJson(), StandardCharsets.UTF_8))
+                        .build();
+                HttpResponse<String> response = SHARED_HTTP_CLIENT.send(
+                        request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (response.statusCode() != 200) {
+                    LOGGER.warn("Post-delete webhook {} returned HTTP {}", targetUrl, response.statusCode());
+                }
+            } catch (Exception ex) {
+                LOGGER.error("Failed invoking post-delete webhook {}: {}", targetUrl, ex.getMessage(), ex);
+            }
+        } else {
+            mongoDbUtil.trigger(expandedToBeDeleted, postDelete, roles);
+        }
     }
 }

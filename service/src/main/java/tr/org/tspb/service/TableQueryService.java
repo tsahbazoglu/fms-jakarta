@@ -10,6 +10,7 @@ import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
 import static tr.org.tspb.constants.ProjectConstants.PERIOD;
 import static tr.org.tspb.constants.ProjectConstants.QUERY;
 import static tr.org.tspb.constants.ProjectConstants.RETURN_KEY;
+import static tr.org.tspb.constants.ProjectConstants.RETVAL;
 import static tr.org.tspb.constants.ProjectConstants.SHARE_AMOUNT;
 import static tr.org.tspb.constants.ProjectConstants.STYLE;
 
@@ -409,5 +410,62 @@ public class TableQueryService implements Serializable {
     @SuppressWarnings("unchecked")
     private void appendOwnershipSummaryRow(FmsForm myForm, List<Map> list) {
         enrichOwnershipSummaryIfApplicable(myForm.getForm(), myForm.getLoginFkField(), (List) list);
+    }
+
+    /**
+     * Collects constant, user, read-only, and function-evaluated form messages for a 2D form.
+     */
+    public List<String> createFormMessages(FmsForm myForm, Document tableFilter) {
+        List<String> msgs = new ArrayList<>();
+        if (myForm == null) {
+            return msgs;
+        }
+        if (myForm.getConstantNote() != null && !myForm.getConstantNote().isEmpty()) {
+            msgs.add(myForm.getConstantNote());
+        }
+        if (myForm.getUserConstantNoteList() != null) {
+            msgs.addAll(myForm.getUserConstantNoteList());
+        }
+        if (myForm.getMyActions() != null && myForm.getMyActions().isSave() && myForm.getReadOnlyNote() != null) {
+            msgs.add(myForm.getReadOnlyNote());
+        }
+        if (myForm.getFuncNote() != null) {
+            Document commandResult = mongoDbUtil.runCommand(myForm.getDb(), myForm.getFuncNote(), tableFilter);
+            String commandResultValue = commandResult != null ? commandResult.getString(RETVAL) : null;
+            if (commandResultValue != null) {
+                msgs.add(commandResultValue);
+            }
+        }
+        return msgs;
+    }
+
+    /**
+     * Wraps a list of raw {@link Document} instances using {@code mongoDbUtil.wrapIt(...)}.
+     */
+    public List<Map> wrapDocuments(FmsForm myForm, List<?> docs) {
+        List<Map> wrapped = new ArrayList<>();
+        if (docs == null || myForm == null) {
+            return wrapped;
+        }
+        for (Object obj : docs) {
+            if (obj instanceof Document doc) {
+                try {
+                    wrapped.add(mongoDbUtil.wrapIt(myForm, doc));
+                } catch (NullNotExpectedException ex) {
+                    LOGGER.error("Failed wrapping document for form [{}]", myForm.getKey(), ex);
+                }
+            }
+        }
+        return wrapped;
+    }
+
+    /**
+     * Loads a single 2D row by its string {@code _id} key (ignoring synthetic keys containing '-').
+     */
+    public Map findRowByKey(FmsForm myForm, String rowKey) {
+        if (myForm == null || rowKey == null || rowKey.contains("-") || !ObjectId.isValid(rowKey)) {
+            return null;
+        }
+        return mongoDbUtil.findOne(myForm.getDb(), myForm.getTable(), new Document(MONGO_ID, new ObjectId(rowKey)));
     }
 }
