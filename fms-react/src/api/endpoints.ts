@@ -10,6 +10,7 @@ import type {
   EmailTypeOption,
   ExportFileDto,
   FormDefinitionDto,
+  FreeFormRecordDto,
   HealthResponse,
   MasakRiskDetailResponse,
   MasakRisksResponse,
@@ -297,4 +298,27 @@ export const fmsApi = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+
+  // Free-Design Forms (e.g. YetkiBelgeleri.java / DayanakVarliklari.java)
+  getCurrentFreeFormRecord: (projectKey: string, formKey: string) =>
+    apiRequest<FreeFormRecordDto>(
+      `/api/v1/free-forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records/current`
+    ),
+
+  saveCurrentFreeFormRecord: (
+    projectKey: string,
+    formKey: string,
+    payload: {
+      joinId?: string;
+      common: Record<string, unknown>;
+      licenses: Record<string, unknown>[];
+    }
+  ) =>
+    apiRequest<FreeFormRecordDto>(
+      `/api/v1/free-forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}/records/current`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      }
+    ),
 };

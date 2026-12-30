@@ -1,9 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { Button } from 'primereact/button';
 import { Tag } from 'primereact/tag';
 import { useAuth } from '../context/AuthContext';
 import { resolveFormIcon, resolveFormRoute } from '../utils/formRouting';
+import { CommandPalette } from './CommandPalette';
+
+const THEME_STORAGE_KEY = 'fms-react-theme';
 
 export const AppLayout: React.FC = () => {
   const { user, branding, modules, signOut } = useAuth();
@@ -12,6 +15,27 @@ export const AppLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [menuSearch, setMenuSearch] = useState('');
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
+  }, [theme]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const filteredModules = useMemo(() => {
     const q = menuSearch.trim().toLowerCase();
@@ -47,6 +71,7 @@ export const AppLayout: React.FC = () => {
     if (location.pathname.startsWith('/masak')) return 'MASAK Risk Matrisi';
     if (location.pathname.startsWith('/pivot/')) return 'Pivot Matrisi';
     if (location.pathname.startsWith('/page/')) return '1D Sayfa Formu';
+    if (location.pathname.startsWith('/free-forms/')) return 'Yetki / Serbest Form';
     if (location.pathname.startsWith('/forms/')) return '2D Tablo Formu';
     if (location.pathname.startsWith('/surveys/')) return 'Anket';
     return 'FMS';
@@ -70,7 +95,7 @@ export const AppLayout: React.FC = () => {
                 {branding?.titleAcronym || branding?.title || 'FMS'}
               </span>
               <span className="text-xs" style={{ color: '#94a3b8' }}>
-                Modern Workspace
+                Unified API Workspace
               </span>
             </div>
           </div>
@@ -81,7 +106,7 @@ export const AppLayout: React.FC = () => {
                 className="pi pi-search"
                 style={{
                   position: 'absolute',
-                  left: '0.7rem',
+                  left: '0.72rem',
                   top: '50%',
                   transform: 'translateY(-50%)',
                   color: '#94a3b8',
@@ -92,7 +117,7 @@ export const AppLayout: React.FC = () => {
                 type="text"
                 value={menuSearch}
                 onChange={(e) => setMenuSearch(e.target.value)}
-                placeholder="Modül veya form ara..."
+                placeholder="Menüde filtrele..."
               />
             </div>
           </div>
@@ -155,7 +180,12 @@ export const AppLayout: React.FC = () => {
                       {forms.map((f) => {
                         const targetProject = f.projectKey || mod.projectKey || mod.moduleKey;
                         const targetForm = f.formKey || f.value || '';
-                        const targetPath = resolveFormRoute(targetProject, targetForm, f.dimension, f.formType);
+                        const targetPath = resolveFormRoute(
+                          targetProject,
+                          targetForm,
+                          f.dimension,
+                          f.formType
+                        );
                         const isActive = location.pathname === targetPath;
 
                         return (
@@ -181,12 +211,20 @@ export const AppLayout: React.FC = () => {
               );
             })}
           </nav>
+
+          <div className="fms-sidebar-footer">
+            <span className="flex align-items-center gap-2">
+              <span className="fms-status-dot" />
+              <span>REST API v1</span>
+            </span>
+            <span style={{ opacity: 0.75 }}>Shared Services</span>
+          </div>
         </aside>
       )}
 
       <div className="fms-main">
         <header className="fms-topbar">
-          <div className="flex align-items-center gap-3">
+          <div className="flex align-items-center gap-3 min-w-0">
             <Button
               icon={sidebarOpen ? 'pi pi-angle-double-left' : 'pi pi-bars'}
               rounded
@@ -195,21 +233,44 @@ export const AppLayout: React.FC = () => {
               aria-label="Menüyü aç/kapat"
               onClick={() => setSidebarOpen((v) => !v)}
             />
-            <div className="flex align-items-center gap-2">
-              <span className="font-semibold text-900 text-base">{pageTitle}</span>
-              <span className="text-400">•</span>
-              <span className="text-500 text-sm">
+            <div className="flex align-items-center gap-2 overflow-hidden">
+              <span className="font-bold text-900 text-base white-space-nowrap">{pageTitle}</span>
+              <span className="text-400 hidden sm:inline">•</span>
+              <span className="text-500 text-sm hidden sm:inline white-space-nowrap overflow-hidden text-overflow-ellipsis">
                 {branding?.title || 'FMS'}
               </span>
             </div>
           </div>
 
-          <div className="flex align-items-center gap-3">
+          <div className="flex align-items-center gap-2 md:gap-3">
+            <button
+              type="button"
+              className="fms-cmd-trigger hidden lg:inline-flex"
+              onClick={() => setCommandOpen(true)}
+            >
+              <span className="flex align-items-center gap-2">
+                <i className="pi pi-search" style={{ fontSize: '0.8rem' }} />
+                <span>Hızlı git...</span>
+              </span>
+              <kbd className="fms-kbd">Ctrl K</kbd>
+            </button>
+
+            <Button
+              icon={theme === 'dark' ? 'pi pi-sun' : 'pi pi-moon'}
+              rounded
+              text
+              severity="secondary"
+              tooltip={theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}
+              tooltipOptions={{ position: 'bottom' }}
+              aria-label="Tema değiştir"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+            />
+
             {user && (
-              <div className="flex align-items-center gap-2">
+              <div className="fms-user-pill">
                 <div className="fms-avatar">{userInitials}</div>
-                <div className="hidden md:flex flex-column">
-                  <span className="font-semibold text-sm text-900 line-height-2">
+                <div className="hidden md:flex flex-column pr-1">
+                  <span className="font-semibold text-xs text-900 line-height-2">
                     {user.memberName || user.displayName || user.username}
                   </span>
                   <span className="text-xs text-500 line-height-1">
@@ -239,6 +300,12 @@ export const AppLayout: React.FC = () => {
           <Outlet />
         </main>
       </div>
+
+      <CommandPalette
+        visible={commandOpen}
+        onHide={() => setCommandOpen(false)}
+        modules={modules}
+      />
     </div>
   );
 };

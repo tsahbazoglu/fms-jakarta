@@ -79,6 +79,7 @@ export interface FormDefinitionDto {
   title?: string;
   dimension?: number | null;
   formType?: string | null;
+  userNote?: string | null;
   db?: string;
   table?: string;
   versionCollection?: string;
@@ -124,12 +125,27 @@ export interface AttachmentItemDto {
   contentType?: string;
 }
 
+export interface PivotAxisOption {
+  value: string;
+  label: string;
+  code?: string;
+  readonly?: boolean;
+}
+
 export interface PivotMatrixResponse {
   formKey: string;
   xFields: string[];
   yFields: string[];
   zFields: string[];
   measureFields: string[];
+  xMeasures?: string[];
+  yMeasures?: string[];
+  xDimensions?: string[];
+  yDimensions?: string[];
+  effectiveZFilter?: Record<string, unknown>;
+  zOptions?: Record<string, PivotAxisOption[]>;
+  xOptions?: Record<string, PivotAxisOption[]>;
+  yOptions?: Record<string, PivotAxisOption[]>;
   totalCells: number;
   cells: Record<string, unknown>[];
 }
@@ -214,4 +230,29 @@ export interface MasakRiskDetailResponse {
   riskCode: string;
   submitted: boolean;
   data?: Record<string, unknown> | null;
+}
+
+export interface FreeFormLicenseRow {
+  licenseCode: string;
+  licenseName: string;
+  orderno?: number;
+  style?: string;
+  in?: boolean;
+  out?: boolean;
+  inout?: boolean;
+  renderedIn?: boolean;
+  renderedOut?: boolean;
+  readonlyIn?: boolean;
+  readonlyOut?: boolean;
+  saveToDb?: boolean;
+  [key: string]: unknown;
+}
+
+export interface FreeFormRecordDto {
+  id?: string | null;
+  projectKey?: string;
+  formKey?: string;
+  renderedInOut?: boolean;
+  common?: Record<string, unknown>;
+  licenses?: FreeFormLicenseRow[];
 }

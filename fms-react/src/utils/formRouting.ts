@@ -16,6 +16,9 @@ export function resolveFormRoute(
   if (formType === 'masakRisk') {
     return '/masak';
   }
+  if (formType === 'YetkiBelgeleri.java' || formType === 'DayanakVarliklari.java') {
+    return `/free-forms/${encodeURIComponent(projectKey)}/${encodeURIComponent(formKey)}`;
+  }
   const dimNum = typeof dimension === 'number' ? dimension : dimension != null ? Number(dimension) : null;
   if (dimNum === 3) {
     return `/surveys/${encodeURIComponent(formKey)}`;
@@ -31,6 +34,7 @@ export function resolveFormRoute(
 
 export function resolveFormIcon(dimension?: number | string | null, formType?: string | null): string {
   if (formType === 'masakRisk') return 'pi pi-shield';
+  if (formType === 'YetkiBelgeleri.java' || formType === 'DayanakVarliklari.java') return 'pi pi-verified';
   const dimNum = typeof dimension === 'number' ? dimension : dimension != null ? Number(dimension) : null;
   if (dimNum === 3) return 'pi pi-list-check';
   if (dimNum === 2 || formType === 'simplePivot') return 'pi pi-th-large';

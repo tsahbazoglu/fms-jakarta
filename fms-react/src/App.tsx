@@ -7,6 +7,7 @@ import { AppLayout } from './components/AppLayout';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DynamicFormPage } from './pages/DynamicFormPage';
+import { FreeDesignFormPage } from './pages/FreeDesignFormPage';
 import { SingleRecordFormPage } from './pages/SingleRecordFormPage';
 import { PivotMatrixPage } from './pages/PivotMatrixPage';
 import { PreferencesPage } from './pages/PreferencesPage';
@@ -75,6 +76,7 @@ const AppRoutes: React.FC = () => {
         <Route path="/masak" element={<MasakPage />} />
         <Route path="/surveys/:surveyKey" element={<SurveyPage />} />
         <Route path="/forms/:projectKey/:formKey" element={<DynamicFormPage />} />
+        <Route path="/free-forms/:projectKey/:formKey" element={<FreeDesignFormPage />} />
         <Route path="/page/:projectKey/:formKey" element={<SingleRecordFormPage />} />
         <Route path="/pivot/:projectKey/:formKey" element={<PivotMatrixPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

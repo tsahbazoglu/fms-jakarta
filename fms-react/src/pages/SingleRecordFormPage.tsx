@@ -131,17 +131,22 @@ export const SingleRecordFormPage: React.FC = () => {
     <div className="flex flex-column gap-3">
       <Toast ref={toast} />
 
-      <div className="flex flex-wrap align-items-center justify-content-between gap-3">
-        <div>
-          <div className="text-xs font-semibold uppercase text-500 mb-1">
-            {projectKey} / {formKey}
+      <div className="fms-page-header">
+        <div className="flex align-items-center gap-3">
+          <div className="fms-page-header-icon">
+            <i className="pi pi-file-edit" />
           </div>
-          <div className="flex align-items-center gap-2">
-            <h1 className="m-0 text-2xl font-bold text-900">
-              {metadata?.title || metadata?.name || formKey}
-            </h1>
-            <Tag value="1D Sayfa Formu" severity="info" rounded />
-            {isDirty && <Tag value="Kaydedilmemiş değişiklik" severity="warning" rounded />}
+          <div>
+            <div className="text-xs font-semibold uppercase text-500 mb-1">
+              {projectKey} / {formKey}
+            </div>
+            <div className="flex flex-wrap align-items-center gap-2">
+              <h1 className="m-0 text-xl md:text-2xl font-bold text-900">
+                {metadata?.title || metadata?.name || formKey}
+              </h1>
+              <Tag value="1D Sayfa Formu" severity="info" rounded />
+              {isDirty && <Tag value="Kaydedilmemiş değişiklik" severity="warning" rounded />}
+            </div>
           </div>
         </div>
 
