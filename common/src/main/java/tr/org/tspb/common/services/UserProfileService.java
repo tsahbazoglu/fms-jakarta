@@ -1,5 +1,7 @@
 package tr.org.tspb.common.services;
 
+import static tr.org.tspb.constants.ProjectConstants.CONFIG_DB;
+import static tr.org.tspb.constants.ProjectConstants.FORM_KEY;
 import static tr.org.tspb.constants.ProjectConstants.MONGO_ID;
 
 import com.mongodb.client.model.Filters;
@@ -13,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import org.bson.Document;
 import org.bson.types.ObjectId;
+import tr.org.tspb.datamodel.dao.TagLogin;
 import tr.org.tspb.datamodel.pojo.DatabaseUser;
 import tr.org.tspb.datamodel.pojo.UserDetail;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
@@ -35,6 +38,31 @@ public class UserProfileService implements Serializable {
     /** Constructor for unit testing. */
     public UserProfileService(MongoDbUtilIntr mongoDbUtil) {
         this.mongoDbUtil = mongoDbUtil;
+    }
+
+    /**
+     * Read-only lookup of the member document for {@code lookupKey} (used by REST {@code /api/v1/me}
+     * and JSF session flows without stamping login timestamps).
+     */
+    public Document resolveMemberRecord(String lookupKey) {
+        if (mongoDbUtil == null || lookupKey == null || lookupKey.isBlank()) {
+            return null;
+        }
+        Document memberDoc = mongoDbUtil.findUserOne(lookupKey);
+        if (memberDoc != null) {
+            return memberDoc;
+        }
+        Document props = mongoDbUtil.findOne(CONFIG_DB, "properties", new Document(FORM_KEY, "product"));
+        if (props != null && props.get("LOGIN") instanceof Document loginDoc) {
+            TagLogin tagLogin = new TagLogin(loginDoc);
+            if (tagLogin.getDb() != null && tagLogin.getTable() != null && tagLogin.getUsernanmeField() != null) {
+                return mongoDbUtil.findOne(
+                        tagLogin.getDb(),
+                        tagLogin.getTable(),
+                        new Document(tagLogin.getUsernanmeField(), lookupKey));
+            }
+        }
+        return null;
     }
 
     /**

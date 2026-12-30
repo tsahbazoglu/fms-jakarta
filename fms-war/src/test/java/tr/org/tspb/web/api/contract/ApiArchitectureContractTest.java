@@ -45,6 +45,7 @@ import tr.org.tspb.web.service.FreeDesignService;
 import tr.org.tspb.web.service.I18nService;
 import tr.org.tspb.web.service.NavigationService;
 import tr.org.tspb.web.service.OpenApiService;
+import tr.org.tspb.web.service.PivotMatrixService;
 import tr.org.tspb.web.service.SurveyService;
 import tr.org.tspb.web.service.TuikImportService;
 import tr.org.tspb.web.service.UserPreferencesService;
@@ -66,6 +67,7 @@ public class ApiArchitectureContractTest {
             I18nService.class,
             NavigationService.class,
             OpenApiService.class,
+            PivotMatrixService.class,
             SurveyService.class,
             TuikImportService.class,
             UserPreferencesService.class,
@@ -187,6 +189,11 @@ public class ApiArchitectureContractTest {
             assertNotNull(simpleName + " must be @RequestScoped",
                     clazz.getAnnotation(RequestScoped.class));
             assertJsfFree(clazz);
+            for (Field field : clazz.getDeclaredFields()) {
+                String typeName = field.getType().getName();
+                assertFalse(simpleName + " must not inject direct MongoDB client/util: " + typeName,
+                        typeName.contains("MongoDbUtil") || typeName.contains("MongoClient"));
+            }
         }
     }
 

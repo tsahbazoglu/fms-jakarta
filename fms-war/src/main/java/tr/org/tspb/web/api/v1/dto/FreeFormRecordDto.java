@@ -14,6 +14,7 @@ public class FreeFormRecordDto {
     private String formKey;
     private Map<String, Object> common;
     private List<Map<String, Object>> licenses;
+    private boolean renderedInOut;
 
     public FreeFormRecordDto() {
     }
@@ -69,5 +70,13 @@ public class FreeFormRecordDto {
 
     public void setLicenses(List<Map<String, Object>> licenses) {
         this.licenses = licenses;
+    }
+
+    public boolean isRenderedInOut() {
+        return renderedInOut;
+    }
+
+    public void setRenderedInOut(boolean renderedInOut) {
+        this.renderedInOut = renderedInOut;
     }
 }

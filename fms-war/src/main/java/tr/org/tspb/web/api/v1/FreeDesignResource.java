@@ -2,9 +2,11 @@ package tr.org.tspb.web.api.v1;
 
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DELETE;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
+import jakarta.ws.rs.PUT;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.Produces;
@@ -52,6 +54,29 @@ public class FreeDesignResource {
     }
 
     @GET
+    @Path("/current")
+    public FreeFormRecordDto getCurrentUserRecord(
+            @PathParam("projectKey") String projectKey,
+            @PathParam("formKey") String formKey) {
+        requireAuthenticated();
+        return freeDesignService.getCurrentUserRecord(
+                projectKey, formKey, userContext.getRoles(), resolveMemberLookupKey());
+    }
+
+    @PUT
+    @Path("/current")
+    @Consumes(MediaType.APPLICATION_JSON)
+    public FreeFormRecordDto saveCurrentUserRecord(
+            @PathParam("projectKey") String projectKey,
+            @PathParam("formKey") String formKey,
+            FreeFormRecordDto payload) {
+        requireAuthenticated();
+        return freeDesignService.saveCurrentUserRecord(
+                projectKey, formKey, userContext.getRoles(), resolveMemberLookupKey(),
+                userContext.getUsername(), payload);
+    }
+
+    @GET
     @Path("/{id}")
     public FreeFormRecordDto getRecordWithLicenses(
             @PathParam("projectKey") String projectKey,
@@ -76,6 +101,16 @@ public class FreeDesignResource {
         body.put("status", "OK");
         body.put("deletedFileId", fileId);
         return body;
+    }
+
+    private String resolveMemberLookupKey() {
+        if (userContext.getTenant() != null && !userContext.getTenant().isBlank()) {
+            return userContext.getTenant().trim();
+        }
+        if (userContext.getCompanyId() != null && !userContext.getCompanyId().isBlank()) {
+            return userContext.getCompanyId().trim();
+        }
+        return userContext.getUsername();
     }
 
     private void requireAuthenticated() {

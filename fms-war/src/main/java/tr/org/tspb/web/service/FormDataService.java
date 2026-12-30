@@ -437,7 +437,7 @@ public class FormDataService {
         return true;
     }
 
-    private List<ObjectId> resolveEligibleMemberIds(String memberLookupKey) {
+    public List<ObjectId> resolveEligibleMemberIds(String memberLookupKey) {
         String key = memberLookupKey.trim();
         long now = System.currentTimeMillis();
         CachedValue<List<ObjectId>> cached = eligibleMembersCache.get(key);
@@ -552,7 +552,7 @@ public class FormDataService {
      *   <li>{@code selectBooleanCheckbox} fields: formats booleans as {@code Evet} / {@code Hayır}.</li>
      * </ul>
      */
-    private void enrichForeignKeyLabels(
+    public void enrichForeignKeyLabels(
             FormDefinitionDto form,
             List<Document> rawDocs,
             List<Map<String, Object>> sanitizedItems) {
@@ -738,6 +738,34 @@ public class FormDataService {
             }
         }
         return null;
+    }
+
+    /**
+     * Enriches already-sanitized record maps (where {@link ObjectId}s are 24-char hex strings)
+     * with human-readable {@code <fieldKey>_label} entries via {@link #enrichForeignKeyLabels}.
+     */
+    public void enrichSanitizedForeignKeyLabels(
+            FormDefinitionDto form,
+            List<Map<String, Object>> sanitizedItems) {
+        if (form == null || sanitizedItems == null || sanitizedItems.isEmpty()) {
+            return;
+        }
+        List<Document> syntheticDocs = new ArrayList<>(sanitizedItems.size());
+        for (Map<String, Object> item : sanitizedItems) {
+            Document d = new Document();
+            if (item != null) {
+                for (Map.Entry<String, Object> e : item.entrySet()) {
+                    Object v = e.getValue();
+                    if (v instanceof String s && s.length() == 24 && ObjectId.isValid(s)) {
+                        d.put(e.getKey(), new ObjectId(s));
+                    } else {
+                        d.put(e.getKey(), v);
+                    }
+                }
+            }
+            syntheticDocs.add(d);
+        }
+        enrichForeignKeyLabels(form, syntheticDocs, sanitizedItems);
     }
 
     /**

@@ -188,11 +188,11 @@ public class FormMetadataService {
         dto.setVersionCollection(asString(doc.get("versionCollection")));
         dto.setLoginFkField(asString(doc.get(LOGIN_FK)));
         dto.setAdminAndViewerRole(myProject != null ? myProject.getAdminAndViewerRole() : null);
-        dto.setFields(mapFields(doc.get(FORMFIELDS), myProject, formKey));
+        dto.setFields(mapFields(doc.get(FORMFIELDS), myProject, formKey, roleSet));
         return dto;
     }
 
-    private List<FormFieldDto> mapFields(Object rawFields, MyProject myProject, String formKey) {
+    private List<FormFieldDto> mapFields(Object rawFields, MyProject myProject, String formKey, Set<String> roleSet) {
         List<FormFieldDto> result = new ArrayList<>();
         if (rawFields instanceof List<?> fieldList) {
             int index = 0;
@@ -208,7 +208,7 @@ public class FormMetadataService {
                 if (key == null || key.isBlank()) {
                     continue;
                 }
-                result.add(toFormFieldDto(key, fieldDoc, index));
+                result.add(toFormFieldDto(key, fieldDoc, index, roleSet));
                 index++;
             }
         } else if (rawFields instanceof Document fieldsDoc) {
@@ -218,7 +218,7 @@ public class FormMetadataService {
                     continue;
                 }
                 Document fieldDoc = resolveFieldRef(rawFieldDoc, myProject, formKey);
-                result.add(toFormFieldDto(entry.getKey(), fieldDoc, index));
+                result.add(toFormFieldDto(entry.getKey(), fieldDoc, index, roleSet));
                 index++;
             }
         } else {
@@ -251,7 +251,7 @@ public class FormMetadataService {
         }
     }
 
-    private FormFieldDto toFormFieldDto(String key, Document fieldDoc, int fallbackOrder) {
+    private FormFieldDto toFormFieldDto(String key, Document fieldDoc, int fallbackOrder, Set<String> roleSet) {
         FormFieldDto field = new FormFieldDto();
         field.setKey(key);
         String rawName = asString(fieldDoc.get(NAME));
@@ -274,11 +274,11 @@ public class FormMetadataService {
         field.setNdAxis(asString(fieldDoc.get("ndAxis")));
         field.setNdType(asString(fieldDoc.get("ndType")));
         field.setDefaultValue(fieldDoc.get("defaultValue"));
-        extractItemsMetadata(field, fieldDoc.get(ITEMS));
+        extractItemsMetadata(field, fieldDoc.get(ITEMS), roleSet);
         return field;
     }
 
-    private void extractItemsMetadata(FormFieldDto field, Object itemsObj) {
+    private void extractItemsMetadata(FormFieldDto field, Object itemsObj, Set<String> roleSet) {
         if (!(itemsObj instanceof Document itemsDoc)) {
             return;
         }
@@ -326,6 +326,10 @@ public class FormMetadataService {
             int idx = 0;
             for (Object v : viewList) {
                 if (v instanceof Document vDoc) {
+                    Object permit = vDoc.get("permit");
+                    if (permit != null && !isViewPermitted(roleSet, permit)) {
+                        continue;
+                    }
                     String key = asString(vDoc.get("key"));
                     Integer order = asInteger(vDoc.get(ORDER));
                     if (key != null && !key.isBlank()) {
@@ -468,7 +472,107 @@ public class FormMetadataService {
         };
     }
 
+    private boolean isViewPermitted(Set<String> roleSet, Object permit) {
+        if (permit == null) {
+            return true;
+        }
+        if (roleSet == null || roleSet.isEmpty()) {
+            return false;
+        }
+        if (permit instanceof List<?> list) {
+            for (Object item : list) {
+                if (item != null && roleSet.contains(item.toString().trim())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (permit instanceof String s) {
+            for (String token : s.split("[,]+")) {
+                if (roleSet.contains(token.trim())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private Integer asInteger(Object val) {
         return val instanceof Number n ? n.intValue() : null;
+    }
+
+    /**
+     * Loads the MongoDB {@code fields} subdocument for a form with all {@code $fmsRef}
+     * pointers resolved against the project's {@code jsonSchemaDef}, so callers such as
+     * {@code PivotResource} can resolve dynamic lookup options via {@code FieldLookupService}.
+     */
+    public Document getRawFieldsDocument(String projectKey, String formKey) {
+        if (mongoDbUtil == null || projectKey == null || formKey == null) {
+            return null;
+        }
+        Document projectDoc = mongoDbUtil.findOne(CONFIG_DB, CFG_TABLE_PROJECT, new Document(FORM_KEY, projectKey));
+        if (projectDoc == null || projectDoc.get(CONFIG_COLLECTIONS) == null) {
+            return null;
+        }
+        MyProject myProject = null;
+        if (appScopeSrvCtrl != null) {
+            try {
+                myProject = appScopeSrvCtrl.getProject(projectKey);
+            } catch (Exception ex) {
+                LOGGER.warn("Could not load MyProject [{}]: {}", projectKey, ex.getMessage());
+            }
+        }
+        Document formDoc = mongoDbUtil.findOne(
+                CONFIG_DB,
+                projectDoc.get(CONFIG_COLLECTIONS).toString(),
+                new Document(FORM_KEY, formKey));
+        if (formDoc == null) {
+            return null;
+        }
+        Object rawFields = formDoc.get(FORMFIELDS);
+        Document resolved = new Document();
+        if (rawFields instanceof Document fieldsDoc) {
+            for (Map.Entry<String, Object> entry : fieldsDoc.entrySet()) {
+                if (entry.getValue() instanceof Document rawFieldDoc) {
+                    resolved.put(entry.getKey(), resolveFieldRef(rawFieldDoc, myProject, formKey));
+                }
+            }
+        } else if (rawFields instanceof List<?> fieldList) {
+            for (Object item : fieldList) {
+                if (item instanceof Document rawFieldDoc) {
+                    Document fieldDoc = resolveFieldRef(rawFieldDoc, myProject, formKey);
+                    String key = asString(fieldDoc.get(FIELD));
+                    if (key == null || key.isBlank()) {
+                        key = asString(fieldDoc.get(FORM_KEY));
+                    }
+                    if (key != null && !key.isBlank()) {
+                        resolved.put(key, fieldDoc);
+                    }
+                }
+            }
+        }
+        return resolved.isEmpty() ? null : resolved;
+    }
+
+    /**
+     * Loads the raw MongoDB {@code actions} subdocument for a form (used by email template
+     * and action services without coupling REST resources to MongoDB).
+     */
+    public Document getRawFormActions(String projectKey, String formKey) {
+        if (mongoDbUtil == null || projectKey == null || formKey == null) {
+            return null;
+        }
+        Document projectDoc = mongoDbUtil.findOne(CONFIG_DB, CFG_TABLE_PROJECT, new Document(FORM_KEY, projectKey));
+        if (projectDoc == null || projectDoc.get(CONFIG_COLLECTIONS) == null) {
+            return null;
+        }
+        Document formDoc = mongoDbUtil.findOne(
+                CONFIG_DB,
+                projectDoc.get(CONFIG_COLLECTIONS).toString(),
+                new Document(FORM_KEY, formKey));
+        if (formDoc != null && formDoc.get("actions") instanceof Document actionsDoc) {
+            return actionsDoc;
+        }
+        return null;
     }
 }

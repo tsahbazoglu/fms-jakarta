@@ -15,7 +15,7 @@ public class EmailNotificationResourceTest {
     @Test
     public void rejectsUnauthenticatedCalls() {
         EmailNotificationResource resource = new EmailNotificationResource(
-                new ApiUserContext(), new FormMetadataService(), new EmailNotificationService(), null);
+                new ApiUserContext(), new FormMetadataService(), new EmailNotificationService());
 
         try {
             resource.listEmailTypes("projA", "form1");

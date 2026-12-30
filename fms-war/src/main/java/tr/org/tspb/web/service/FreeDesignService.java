@@ -8,13 +8,20 @@ import jakarta.inject.Inject;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
 import org.bson.Document;
 import org.bson.types.ObjectId;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import tr.org.tspb.datamodel.uys.freedesign.MyLicense;
 import tr.org.tspb.util.qualifier.KeepOpenQualifier;
 import tr.org.tspb.util.tools.MongoDbUtilIntr;
 import tr.org.tspb.web.api.ApiException;
@@ -153,6 +160,191 @@ public class FreeDesignService {
             throw ApiException.internalError(
                     "attachment_delete_failed",
                     "Dosya silme işlemi sırasında bir hata oluştu.",
+                    ex);
+        }
+    }
+
+    public FreeFormRecordDto getCurrentUserRecord(
+            String projectKey,
+            String formKey,
+            Collection<String> roles,
+            String memberLookupKey) {
+        FormDefinitionDto form = resolveAuthorizedForm(projectKey, formKey, roles);
+        Set<String> roleSet = roles != null ? new HashSet<>(roles) : Collections.emptySet();
+        boolean isPyUser = roleSet.contains("pyuser");
+
+        List<ObjectId> eligibleMemberIds = formDataService.resolveEligibleMemberIds(memberLookupKey);
+        ObjectId primaryMemberId = eligibleMemberIds.isEmpty() ? null : eligibleMemberIds.get(0);
+
+        Document commonFilter = new Document(FIELD_GROUP, FIELD_GROUP_COMMON);
+        Document licenseFilter = new Document(FIELD_GROUP, FIELD_GROUP_LICENSE);
+        if (primaryMemberId != null) {
+            commonFilter.append("member", primaryMemberId);
+            licenseFilter.append("member", primaryMemberId);
+        }
+
+        try {
+            Document commonDoc = mongoDbUtil.findOne(form.getDb(), form.getTable(), commonFilter);
+            Map<String, Object> sanitizedCommon = new LinkedHashMap<>();
+            String recordId = null;
+            if (commonDoc != null) {
+                Object oidObj = commonDoc.get(MONGO_ID);
+                if (oidObj instanceof ObjectId oid) {
+                    recordId = oid.toHexString();
+                }
+                sanitizedCommon = formDataService.sanitizeDocument(commonDoc);
+                formDataService.enrichForeignKeyLabels(
+                        form,
+                        Collections.singletonList(commonDoc),
+                        Collections.singletonList(sanitizedCommon));
+            } else if (primaryMemberId != null) {
+                Document stub = new Document("member", primaryMemberId);
+                sanitizedCommon.put("member", primaryMemberId.toHexString());
+                formDataService.enrichForeignKeyLabels(
+                        form,
+                        Collections.singletonList(stub),
+                        Collections.singletonList(sanitizedCommon));
+            }
+
+            List<Document> savedLicenseDocs = mongoDbUtil.find(form.getDb(), form.getTable(), licenseFilter);
+            Map<String, Document> savedByCode = new HashMap<>();
+            if (savedLicenseDocs != null) {
+                for (Document lDoc : savedLicenseDocs) {
+                    Object code = lDoc.get(MyLicense.LICENSE_KEY);
+                    if (code != null) {
+                        savedByCode.put(code.toString(), lDoc);
+                    }
+                }
+            }
+
+            Map<String, MyLicense> catalog = isPyUser
+                    ? MyLicense.getLicenceParentPys()
+                    : MyLicense.getLicenceParent();
+            List<MyLicense> ordered = new ArrayList<>(catalog.values());
+            ordered.sort(Comparator.comparingInt(MyLicense::getOrderno));
+
+            List<Map<String, Object>> licenseRows = new ArrayList<>(ordered.size());
+            for (MyLicense tpl : ordered) {
+                MyLicense wrapped = new MyLicense(tpl, roleSet);
+                Document saved = savedByCode.get(wrapped.getLicenseCode());
+
+                boolean inVal = saved != null && Boolean.TRUE.equals(saved.get(MyLicense.IN_KEY));
+                boolean outVal = saved != null && Boolean.TRUE.equals(saved.get(MyLicense.OUT_KEY));
+                boolean inoutVal = saved != null && Boolean.TRUE.equals(saved.get(MyLicense.IN_OUT_KEY));
+
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("licenseCode", wrapped.getLicenseCode());
+                row.put("licenseName", wrapped.getLicenseName());
+                row.put("orderno", wrapped.getOrderno());
+                row.put("style", wrapped.getStyle());
+                row.put("in", inVal);
+                row.put("out", outVal);
+                row.put("inout", inoutVal);
+                row.put("renderedIn", Boolean.TRUE.equals(wrapped.getRenderedIn()));
+                row.put("renderedOut", Boolean.TRUE.equals(wrapped.getRenderedOut()));
+                row.put("renderedInOut", Boolean.TRUE.equals(wrapped.getRenderedInOut()));
+                row.put("readonlyIn", Boolean.TRUE.equals(wrapped.getReadonlyIn()));
+                row.put("readonlyOut", Boolean.TRUE.equals(wrapped.getReadonlyOut()));
+                row.put("readonlyInOut", Boolean.TRUE.equals(wrapped.getReadonlyInOut()));
+                row.put("saveToDb", Boolean.TRUE.equals(wrapped.getSaveToDb()));
+                licenseRows.add(row);
+            }
+
+            FreeFormRecordDto dto = new FreeFormRecordDto(
+                    recordId, form.getProjectKey(), form.getFormKey(), sanitizedCommon, licenseRows);
+            dto.setRenderedInOut(isPyUser);
+            return dto;
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            LOGGER.error("Failed to load current free-design record for [{}.{}]", projectKey, formKey, ex);
+            throw ApiException.internalError(
+                    "free_record_load_failed",
+                    "Yetki belgesi formu yüklenirken bir hata oluştu.",
+                    ex);
+        }
+    }
+
+    public FreeFormRecordDto saveCurrentUserRecord(
+            String projectKey,
+            String formKey,
+            Collection<String> roles,
+            String memberLookupKey,
+            String username,
+            FreeFormRecordDto payload) {
+        FormDefinitionDto form = resolveAuthorizedForm(projectKey, formKey, roles);
+        List<ObjectId> eligibleMemberIds = formDataService.resolveEligibleMemberIds(memberLookupKey);
+        if (eligibleMemberIds.isEmpty()) {
+            throw ApiException.forbidden("Kurum bilgisi tespit edilemedi.");
+        }
+        ObjectId memberId = eligibleMemberIds.get(0);
+        int joinId = (int) (Math.random() * 1_000_000);
+        Date now = new Date();
+
+        try {
+            if (payload != null && payload.getLicenses() != null) {
+                for (Map<String, Object> lic : payload.getLicenses()) {
+                    if (!Boolean.TRUE.equals(lic.get("saveToDb"))) {
+                        continue;
+                    }
+                    String licenseCode = lic.get("licenseCode") != null ? String.valueOf(lic.get("licenseCode")) : null;
+                    if (licenseCode == null || licenseCode.isBlank()) {
+                        continue;
+                    }
+                    Document search = new Document()
+                            .append("form", form.getTable())
+                            .append("member", memberId)
+                            .append(MyLicense.LICENSE_KEY, licenseCode)
+                            .append(FIELD_GROUP, FIELD_GROUP_LICENSE);
+                    Document doc = new Document()
+                            .append("form", form.getTable())
+                            .append("member", memberId)
+                            .append(MyLicense.LICENSE_KEY, licenseCode)
+                            .append(FIELD_GROUP, FIELD_GROUP_LICENSE)
+                            .append(MyLicense.IN_KEY, Boolean.TRUE.equals(lic.get("in")))
+                            .append(MyLicense.OUT_KEY, Boolean.TRUE.equals(lic.get("out")))
+                            .append(MyLicense.IN_OUT_KEY, Boolean.TRUE.equals(lic.get("inout")))
+                            .append(JOIN_ID, joinId)
+                            .append("adminMetaData", new Document("updateUser", username).append("updateDate", now));
+                    mongoDbUtil.upsertOne(form.getDb(), form.getTable(), search, doc);
+                }
+            }
+
+            Document commonSearch = new Document()
+                    .append("form", form.getTable())
+                    .append("member", memberId)
+                    .append(FIELD_GROUP, FIELD_GROUP_COMMON);
+            Document commonDoc = new Document()
+                    .append("form", form.getTable())
+                    .append("member", memberId)
+                    .append(FIELD_GROUP, FIELD_GROUP_COMMON)
+                    .append(JOIN_ID, joinId)
+                    .append("adminMetaData", new Document("updateUser", username).append("updateDate", now));
+            if (payload != null && payload.getCommon() != null) {
+                for (Map.Entry<String, Object> entry : payload.getCommon().entrySet()) {
+                    String k = entry.getKey();
+                    if (k == null || MONGO_ID.equals(k) || "id".equals(k) || k.endsWith("_label")
+                            || FIELD_GROUP.equals(k) || "form".equals(k) || "member".equals(k)) {
+                        continue;
+                    }
+                    Object v = entry.getValue();
+                    if (v instanceof String s && ObjectId.isValid(s)) {
+                        commonDoc.put(k, new ObjectId(s));
+                    } else {
+                        commonDoc.put(k, v);
+                    }
+                }
+            }
+            mongoDbUtil.upsertOne(form.getDb(), form.getTable(), commonSearch, commonDoc);
+
+            return getCurrentUserRecord(projectKey, formKey, roles, memberLookupKey);
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            LOGGER.error("Failed to save free-design record for [{}.{}]", projectKey, formKey, ex);
+            throw ApiException.internalError(
+                    "free_record_save_failed",
+                    "Kaydetme işlemi sırasında bir hata oluştu.",
                     ex);
         }
     }

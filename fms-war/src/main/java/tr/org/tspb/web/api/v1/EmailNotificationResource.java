@@ -1,7 +1,5 @@
 package tr.org.tspb.web.api.v1;
 
-import static tr.org.tspb.constants.ProjectConstants.*;
-
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.Consumes;
@@ -19,8 +17,6 @@ import org.bson.Document;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import tr.org.tspb.service.EmailNotificationService;
-import tr.org.tspb.util.qualifier.KeepOpenQualifier;
-import tr.org.tspb.util.tools.MongoDbUtilIntr;
 import tr.org.tspb.web.api.ApiException;
 import tr.org.tspb.web.api.v1.dto.EmailPreviewDto;
 import tr.org.tspb.web.api.v1.dto.EmailPreviewRequest;
@@ -30,7 +26,8 @@ import tr.org.tspb.web.context.ApiUserContext;
 import tr.org.tspb.web.service.FormMetadataService;
 
 /**
- * REST API for form email template types, email preview generation, and sending.
+ * Thin REST controller for form email template types, email preview generation, and sending,
+ * delegating strictly to {@link FormMetadataService} and {@link EmailNotificationService}.
  */
 @Path("/v1/forms/{projectKey}/{formKey}/emails")
 @RequestScoped
@@ -48,10 +45,6 @@ public class EmailNotificationResource {
     @Inject
     private EmailNotificationService emailNotificationService;
 
-    @Inject
-    @KeepOpenQualifier
-    private MongoDbUtilIntr mongoDbUtil;
-
     public EmailNotificationResource() {
     }
 
@@ -59,12 +52,10 @@ public class EmailNotificationResource {
     EmailNotificationResource(
             ApiUserContext userContext,
             FormMetadataService formMetadataService,
-            EmailNotificationService emailNotificationService,
-            MongoDbUtilIntr mongoDbUtil) {
+            EmailNotificationService emailNotificationService) {
         this.userContext = userContext;
         this.formMetadataService = formMetadataService;
         this.emailNotificationService = emailNotificationService;
-        this.mongoDbUtil = mongoDbUtil;
     }
 
     @GET
@@ -74,7 +65,7 @@ public class EmailNotificationResource {
             @PathParam("formKey") String formKey) {
         requireAuthenticated();
         FormDefinitionDto form = formMetadataService.getFormDefinition(projectKey, formKey, userContext.getRoles());
-        Document actionsDoc = loadFormActions(projectKey, form.getFormKey());
+        Document actionsDoc = formMetadataService.getRawFormActions(projectKey, form.getFormKey());
 
         List<Map<String, Object>> result = new ArrayList<>();
         for (EmailNotificationService.EmailTypeOption opt : emailNotificationService.listEmailTypes(actionsDoc)) {
@@ -95,7 +86,7 @@ public class EmailNotificationResource {
             EmailPreviewRequest request) {
         requireAuthenticated();
         FormDefinitionDto form = formMetadataService.getFormDefinition(projectKey, formKey, userContext.getRoles());
-        Document actionsDoc = loadFormActions(projectKey, form.getFormKey());
+        Document actionsDoc = formMetadataService.getRawFormActions(projectKey, form.getFormKey());
 
         String emailType = request != null ? request.getEmailType() : null;
         Map<String, Object> record = request != null ? request.getRecord() : null;
@@ -147,24 +138,6 @@ public class EmailNotificationResource {
                     "E-posta gönderimi sırasında bir hata oluştu.",
                     ex);
         }
-    }
-
-    private Document loadFormActions(String projectKey, String formKey) {
-        if (mongoDbUtil == null) {
-            return null;
-        }
-        Document projectDoc = mongoDbUtil.findOne(CONFIG_DB, CFG_TABLE_PROJECT, new Document(FORM_KEY, projectKey));
-        if (projectDoc == null || projectDoc.get(CONFIG_COLLECTIONS) == null) {
-            return null;
-        }
-        Document formDoc = mongoDbUtil.findOne(
-                CONFIG_DB,
-                projectDoc.get(CONFIG_COLLECTIONS).toString(),
-                new Document(FORM_KEY, formKey));
-        if (formDoc != null && formDoc.get("actions") instanceof Document actionsDoc) {
-            return actionsDoc;
-        }
-        return null;
     }
 
     private void requireAuthenticated() {

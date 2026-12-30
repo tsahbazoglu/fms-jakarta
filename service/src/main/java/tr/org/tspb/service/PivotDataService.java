@@ -93,9 +93,11 @@ public class PivotDataService {
             Document record = new Document(baseFilter);
 
             for (Map.Entry<String, Object> entry : cell.entrySet()) {
-                if (!MONGO_ID.equals(entry.getKey())) {
-                    record.put(entry.getKey(), convertIdIfHex(entry.getKey(), entry.getValue()));
+                String k = entry.getKey();
+                if (k == null || MONGO_ID.equals(k) || k.endsWith("_label") || "updatedAt".equals(k) || "updatedBy".equals(k)) {
+                    continue;
                 }
+                record.put(k, convertIdIfHex(k, entry.getValue()));
             }
             if (coordinateFields != null) {
                 for (String coord : coordinateFields) {
@@ -106,9 +108,12 @@ public class PivotDataService {
             }
             if (username != null && !username.isBlank()) {
                 record.put("updatedBy", username);
+                record.put("operatorLdapUid", username);
             }
             record.put("updatedAt", now);
+            record.put("upsertDate", now);
 
+            LOGGER.info("Upserting pivot cell into {}.{} search={} keys={}", db, table, search, record.keySet());
             mongoDbUtil.upsertOne(db, table, search, record);
             saved++;
         }

@@ -1,7 +1,5 @@
 package tr.org.tspb.web.api.v1;
 
-import static tr.org.tspb.constants.ProjectConstants.*;
-
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.DefaultValue;
@@ -15,15 +13,14 @@ import java.util.List;
 import java.util.Map;
 import org.bson.Document;
 import tr.org.tspb.service.FieldLookupService;
-import tr.org.tspb.util.qualifier.KeepOpenQualifier;
-import tr.org.tspb.util.tools.MongoDbUtilIntr;
 import tr.org.tspb.web.api.ApiException;
 import tr.org.tspb.web.api.v1.dto.FormDefinitionDto;
 import tr.org.tspb.web.context.ApiUserContext;
 import tr.org.tspb.web.service.FormMetadataService;
 
 /**
- * REST API exposing dynamic dropdown / autocomplete lookup options for any form field.
+ * Thin REST controller exposing dynamic dropdown / autocomplete lookup options
+ * for any form field by delegating strictly to {@link FormMetadataService} and {@link FieldLookupService}.
  */
 @Path("/v1/forms/{projectKey}/{formKey}/fields/{fieldKey}/options")
 @RequestScoped
@@ -39,10 +36,6 @@ public class FieldLookupResource {
     @Inject
     private FieldLookupService fieldLookupService;
 
-    @Inject
-    @KeepOpenQualifier
-    private MongoDbUtilIntr mongoDbUtil;
-
     public FieldLookupResource() {
     }
 
@@ -50,12 +43,10 @@ public class FieldLookupResource {
     FieldLookupResource(
             ApiUserContext userContext,
             FormMetadataService formMetadataService,
-            FieldLookupService fieldLookupService,
-            MongoDbUtilIntr mongoDbUtil) {
+            FieldLookupService fieldLookupService) {
         this.userContext = userContext;
         this.formMetadataService = formMetadataService;
         this.fieldLookupService = fieldLookupService;
-        this.mongoDbUtil = mongoDbUtil;
     }
 
     @GET
@@ -69,28 +60,11 @@ public class FieldLookupResource {
             throw ApiException.unauthorized("Kimlik doğrulama gerekli.");
         }
         FormDefinitionDto form = formMetadataService.getFormDefinition(projectKey, formKey, userContext.getRoles());
-        Document fieldDoc = loadFieldDocument(projectKey, form.getFormKey(), fieldKey);
+        Document fieldsDoc = formMetadataService.getRawFieldsDocument(projectKey, form.getFormKey());
+        Document fieldDoc = (fieldsDoc != null && fieldKey != null) ? fieldsDoc.get(fieldKey, Document.class) : null;
         if (fieldDoc == null) {
             throw ApiException.notFound("field_not_found", "İstenen alan bulunamadı.");
         }
-        return fieldLookupService.resolveFieldOptions(fieldDoc, form.getDb(), search, limit);
-    }
-
-    private Document loadFieldDocument(String projectKey, String formKey, String fieldKey) {
-        if (mongoDbUtil == null || fieldKey == null || fieldKey.isBlank()) {
-            return null;
-        }
-        Document projectDoc = mongoDbUtil.findOne(CONFIG_DB, CFG_TABLE_PROJECT, new Document(FORM_KEY, projectKey));
-        if (projectDoc == null || projectDoc.get(CONFIG_COLLECTIONS) == null) {
-            return null;
-        }
-        Document formDoc = mongoDbUtil.findOne(
-                CONFIG_DB,
-                projectDoc.get(CONFIG_COLLECTIONS).toString(),
-                new Document(FORM_KEY, formKey));
-        if (formDoc != null && formDoc.get(FORMFIELDS) instanceof Document fieldsDoc) {
-            return fieldsDoc.get(fieldKey, Document.class);
-        }
-        return null;
+        return fieldLookupService.resolveFieldOptions(fieldDoc, form.getDb(), search, limit, userContext.getRoles());
     }
 }
